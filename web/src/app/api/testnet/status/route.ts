@@ -6,6 +6,7 @@ import {
   BASE_FEE,
   nativeToScVal,
   scValToNative,
+  xdr,
   rpc,
 } from "@stellar/stellar-sdk";
 import deployments from "@/lib/deployments.json";
@@ -45,9 +46,9 @@ export async function GET() {
         simRead(c.muxedInvoiceRouter, "get_stats"),
         simRead(c.muxedInvoiceRouter, "list_invoice_ids"),
         simRead(c.oraclePriceGuard, "get_config"),
-        simRead(c.reflectorCexOracle, "lastprice", [nativeToScVal({ Other: "XLM" })]),
-        simRead(c.reflectorCexOracle, "lastprice", [nativeToScVal({ Other: "USDC" })]),
-        simRead(c.reflectorFxOracle, "lastprice", [nativeToScVal({ Other: "EUR" })]),
+        simRead(c.reflectorCexOracle, "lastprice", [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol("XLM")])]),
+        simRead(c.reflectorCexOracle, "lastprice", [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol("USDC")])]),
+        simRead(c.reflectorFxOracle, "lastprice", [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol("EUR")])]),
       ]);
 
     const recentIds: bigint[] = Array.isArray(invoiceIds)
