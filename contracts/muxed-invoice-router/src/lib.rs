@@ -5,6 +5,12 @@ use soroban_sdk::{
     Address, BytesN, Env, MuxedAddress, String, Symbol, Vec,
 };
 
+const INSTANCE_LIFETIME_THRESHOLD: u32 = 17_280;
+const INSTANCE_BUMP_AMOUNT: u32 = 518_400;
+const PERSISTENT_LIFETIME_THRESHOLD: u32 = 17_280;
+const PERSISTENT_BUMP_AMOUNT: u32 = 518_400;
+const MAX_TRACKED_INVOICE_IDS: u32 = 200;
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GuardedPrice {
@@ -37,6 +43,10 @@ pub enum RouterError {
     WrongDestinationContract = 8,
     MissingMuxedId = 9,
     Underpayment = 10,
+    UnauthorizedRelayer = 11,
+    DuplicateCctpNonce = 12,
+    InvalidSourceDomain = 13,
+    ArithmeticOverflow = 14,
 }
 
 #[contracttype]
@@ -108,6 +118,7 @@ pub enum DataKey {
     Stats,
     Invoice(u64),
     InvoiceIds,
+    CctpUsed(u32, u64),
 }
 
 #[contractevent]
@@ -151,6 +162,22 @@ pub struct CctpInvoiceSettled {
 #[contract]
 pub struct MuxedInvoiceRouter;
 
+impl MuxedInvoiceRouter {
+    fn bump_instance(env: &Env) {
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);
+    }
+
+    fn bump_persistent(env: &Env, key: &DataKey) {
+        env.storage().persistent().extend_ttl(
+            key,
+            PERSISTENT_LIFETIME_THRESHOLD,
+            PERSISTENT_BUMP_AMOUNT,
+        );
+    }
+}
+
 #[contractimpl]
 impl MuxedInvoiceRouter {
     /// Initialize the single-contract CAP-84 W... B2B Invoice Router.
@@ -185,11 +212,30 @@ impl MuxedInvoiceRouter {
         env.storage()
             .persistent()
             .set(&DataKey::InvoiceIds, &Vec::<u64>::new(&env));
+        Self::bump_persistent(&env, &DataKey::InvoiceIds);
+        Self::bump_instance(&env);
+        Ok(cfg)
+    }
+
+    /// Admin-only update of the authorized Circle CCTP forwarder/relayer address.
+    pub fn set_cctp_forwarder(
+        env: Env,
+        new_forwarder: Address,
+    ) -> Result<RouterConfig, RouterError> {
+        let mut cfg: RouterConfig = env
+            .storage()
+            .instance()
+            .get(&DataKey::Config)
+            .ok_or(RouterError::NotInitialized)?;
+        cfg.admin.require_auth();
+        cfg.cctp_forwarder = new_forwarder;
+        env.storage().instance().set(&DataKey::Config, &cfg);
+        Self::bump_instance(&env);
         Ok(cfg)
     }
 
     /// Register a B2B client/merchant invoice mapped to deterministic 64-bit mux sub-ID (W... address).
-    /// Zero per-invoice contract deployment rent!
+    /// Zero per-invoice contract deployment rent.
     pub fn create_invoice(
         env: Env,
         merchant: Address,
@@ -207,11 +253,15 @@ impl MuxedInvoiceRouter {
         if amount_expected <= 0 {
             return Err(RouterError::InvalidAmount);
         }
-        if env.storage().persistent().has(&DataKey::Invoice(invoice_id)) {
+        let now = env.ledger().timestamp();
+        if due_timestamp > 0 && due_timestamp <= now {
+            return Err(RouterError::InvoiceExpired);
+        }
+        let inv_key = DataKey::Invoice(invoice_id);
+        if env.storage().persistent().has(&inv_key) {
             return Err(RouterError::InvoiceAlreadyExists);
         }
 
-        let now = env.ledger().timestamp();
         let invoice = Invoice {
             invoice_id,
             merchant: merchant.clone(),
@@ -231,21 +281,30 @@ impl MuxedInvoiceRouter {
             oracle_spread_bps: 0,
         };
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Invoice(invoice_id), &invoice);
+        env.storage().persistent().set(&inv_key, &invoice);
+        Self::bump_persistent(&env, &inv_key);
 
+        // Bound the on-chain index list so persistent storage can never hit Soroban's entry-size limit.
         let mut ids: Vec<u64> = env
             .storage()
             .persistent()
             .get(&DataKey::InvoiceIds)
             .unwrap_or_else(|| Vec::new(&env));
+        if ids.len() >= MAX_TRACKED_INVOICE_IDS {
+            ids.pop_front();
+        }
         ids.push_back(invoice_id);
         env.storage().persistent().set(&DataKey::InvoiceIds, &ids);
+        Self::bump_persistent(&env, &DataKey::InvoiceIds);
 
-        let mut stats: RouterStats = env.storage().instance().get(&DataKey::Stats).unwrap();
-        stats.total_invoices += 1;
+        let mut stats: RouterStats = env
+            .storage()
+            .instance()
+            .get(&DataKey::Stats)
+            .ok_or(RouterError::NotInitialized)?;
+        stats.total_invoices = stats.total_invoices.saturating_add(1);
         env.storage().instance().set(&DataKey::Stats, &stats);
+        Self::bump_instance(&env);
 
         InvoiceCreated {
             invoice_id,
@@ -280,14 +339,18 @@ impl MuxedInvoiceRouter {
         }
         let invoice_id = destination.id().ok_or(RouterError::MissingMuxedId)?;
 
+        let inv_key = DataKey::Invoice(invoice_id);
         let mut invoice: Invoice = env
             .storage()
             .persistent()
-            .get(&DataKey::Invoice(invoice_id))
+            .get(&inv_key)
             .ok_or(RouterError::InvoiceNotFound)?;
 
         if invoice.status == InvoiceStatus::Paid {
             return Err(RouterError::InvoiceAlreadyPaid);
+        }
+        if amount <= 0 {
+            return Err(RouterError::InvalidAmount);
         }
         if amount < invoice.amount_expected {
             return Err(RouterError::Underpayment);
@@ -298,6 +361,8 @@ impl MuxedInvoiceRouter {
             return Err(RouterError::InvoiceExpired);
         }
 
+        payer.require_auth();
+
         let (oracle_median_price, oracle_spread_bps) = if verify_oracle {
             let guard = OracleGuardClient::new(&env, &cfg.oracle_guard);
             let gp = guard.check_price(&invoice.asset_symbol);
@@ -306,13 +371,10 @@ impl MuxedInvoiceRouter {
             (0, 0)
         };
 
-        payer.require_auth();
-        let tok = token::Client::new(&env, &cfg.token);
-        tok.transfer(&payer, &cfg.treasury_account, &amount);
-
         let muxed_strkey = destination.to_strkey();
         let ledger_seq = env.ledger().sequence();
 
+        // Checks-Effects-Interactions: persist Paid status & stats before external token transfer.
         invoice.status = InvoiceStatus::Paid;
         invoice.amount_paid = amount;
         invoice.settled_at = now;
@@ -321,14 +383,24 @@ impl MuxedInvoiceRouter {
         invoice.oracle_median_price = oracle_median_price;
         invoice.oracle_spread_bps = oracle_spread_bps;
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Invoice(invoice_id), &invoice);
+        env.storage().persistent().set(&inv_key, &invoice);
+        Self::bump_persistent(&env, &inv_key);
 
-        let mut stats: RouterStats = env.storage().instance().get(&DataKey::Stats).unwrap();
-        stats.settled_invoices += 1;
-        stats.total_volume += amount;
+        let mut stats: RouterStats = env
+            .storage()
+            .instance()
+            .get(&DataKey::Stats)
+            .ok_or(RouterError::NotInitialized)?;
+        stats.settled_invoices = stats.settled_invoices.saturating_add(1);
+        stats.total_volume = stats
+            .total_volume
+            .checked_add(amount)
+            .ok_or(RouterError::ArithmeticOverflow)?;
         env.storage().instance().set(&DataKey::Stats, &stats);
+        Self::bump_instance(&env);
+
+        let tok = token::Client::new(&env, &cfg.token);
+        tok.transfer(&payer, &cfg.treasury_account, &amount);
 
         InvoiceSettled {
             invoice_id,
@@ -355,6 +427,7 @@ impl MuxedInvoiceRouter {
     }
 
     /// Reconcile a cross-chain Circle CCTP Domain 27 USDC inflow forwarded to a W... invoice address.
+    /// Strictly restricted to the configured cctp_forwarder with (source_domain, cctp_nonce) replay protection.
     pub fn record_cctp_inflow(
         env: Env,
         relayer: Address,
@@ -370,32 +443,50 @@ impl MuxedInvoiceRouter {
             .get(&DataKey::Config)
             .ok_or(RouterError::NotInitialized)?;
 
+        if relayer != cfg.cctp_forwarder {
+            return Err(RouterError::UnauthorizedRelayer);
+        }
+        relayer.require_auth();
+
         if destination.address() != env.current_contract_address() {
             return Err(RouterError::WrongDestinationContract);
         }
         let invoice_id = destination.id().ok_or(RouterError::MissingMuxedId)?;
 
+        let cctp_key = DataKey::CctpUsed(source_domain, cctp_nonce);
+        if env.storage().persistent().has(&cctp_key) {
+            return Err(RouterError::DuplicateCctpNonce);
+        }
+
+        let inv_key = DataKey::Invoice(invoice_id);
         let mut invoice: Invoice = env
             .storage()
             .persistent()
-            .get(&DataKey::Invoice(invoice_id))
+            .get(&inv_key)
             .ok_or(RouterError::InvoiceNotFound)?;
 
         if invoice.status == InvoiceStatus::Paid {
             return Err(RouterError::InvoiceAlreadyPaid);
         }
+        if invoice.cctp_source_domain != 0 && source_domain != invoice.cctp_source_domain {
+            return Err(RouterError::InvalidSourceDomain);
+        }
+        if amount <= 0 {
+            return Err(RouterError::InvalidAmount);
+        }
         if amount < invoice.amount_expected {
             return Err(RouterError::Underpayment);
         }
 
-        relayer.require_auth();
-        let tok = token::Client::new(&env, &cfg.token);
-        tok.transfer(&relayer, &cfg.treasury_account, &amount);
-
         let now = env.ledger().timestamp();
+        if invoice.due_timestamp > 0 && now > invoice.due_timestamp {
+            return Err(RouterError::InvoiceExpired);
+        }
+
         let ledger_seq = env.ledger().sequence();
         let muxed_strkey = destination.to_strkey();
 
+        // Checks-Effects-Interactions: persist Paid status, CCTP nonce, and stats before token transfer.
         invoice.status = InvoiceStatus::Paid;
         invoice.amount_paid = amount;
         invoice.settled_at = now;
@@ -404,15 +495,28 @@ impl MuxedInvoiceRouter {
         invoice.cctp_nonce = cctp_nonce;
         invoice.muxed_strkey = muxed_strkey.clone();
 
-        env.storage()
-            .persistent()
-            .set(&DataKey::Invoice(invoice_id), &invoice);
+        env.storage().persistent().set(&inv_key, &invoice);
+        Self::bump_persistent(&env, &inv_key);
 
-        let mut stats: RouterStats = env.storage().instance().get(&DataKey::Stats).unwrap();
-        stats.settled_invoices += 1;
-        stats.total_volume += amount;
-        stats.cctp_settled_count += 1;
+        env.storage().persistent().set(&cctp_key, &true);
+        Self::bump_persistent(&env, &cctp_key);
+
+        let mut stats: RouterStats = env
+            .storage()
+            .instance()
+            .get(&DataKey::Stats)
+            .ok_or(RouterError::NotInitialized)?;
+        stats.settled_invoices = stats.settled_invoices.saturating_add(1);
+        stats.total_volume = stats
+            .total_volume
+            .checked_add(amount)
+            .ok_or(RouterError::ArithmeticOverflow)?;
+        stats.cctp_settled_count = stats.cctp_settled_count.saturating_add(1);
         env.storage().instance().set(&DataKey::Stats, &stats);
+        Self::bump_instance(&env);
+
+        let tok = token::Client::new(&env, &cfg.token);
+        tok.transfer(&relayer, &cfg.treasury_account, &amount);
 
         CctpInvoiceSettled {
             invoice_id,
@@ -507,14 +611,12 @@ mod test {
         let vendor_dest = Address::generate(&env);
         let cctp_fwd = Address::generate(&env);
 
-        // Deploy test USDC SAC
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
         let token_id = sac.address();
         let sac_client = StellarAssetClient::new(&env, &token_id);
         let tok_client = TokenClient::new(&env, &token_id);
         sac_client.mint(&client_payer, &1_000_000_000);
 
-        // Deploy PqSmartAccount with real ML-DSA-65 keypair
         let seed = [99u8; 32].into();
         let sk = SigningKey::<MlDsa65>::from_seed(&seed);
         let pk_arr: [u8; 1952] = sk.verifying_key().encode().as_slice().try_into().unwrap();
@@ -522,7 +624,6 @@ mod test {
         let pq_client = PqSmartAccountClient::new(&env, &pq_id);
         pq_client.init(&admin, &BytesN::from_array(&env, &pk_arr), &50_000_000, &token_id);
 
-        // Deploy dual SEP-40 oracles + OraclePriceGuard
         let o1_id = env.register(SecondaryOracle, ());
         let o2_id = env.register(SecondaryOracle, ());
         let o1 = SecondaryOracleClient::new(&env, &o1_id);
@@ -537,12 +638,10 @@ mod test {
         let guard = OraclePriceGuardClient::new(&env, &guard_id);
         guard.init(&admin, &o1_id, &o2_id, &600, &100);
 
-        // Deploy MuxedInvoiceRouter
         let router_id = env.register(MuxedInvoiceRouter, ());
         let router = MuxedInvoiceRouterClient::new(&env, &router_id);
         router.init(&admin, &pq_id, &guard_id, &token_id, &cctp_fwd);
 
-        // Create B2B Invoice #20260042
         let inv_id: u64 = 20260042;
         router.create_invoice(
             &merchant,
@@ -551,10 +650,9 @@ mod test {
             &usdc,
             &250_000_000,
             &1_797_650_000,
-            &6, // Base Sepolia CCTP domain
+            &6,
         );
 
-        // Build deterministic CAP-84 W... Muxed Contract Address for invoice #20260042
         let muxed_dest = make_muxed_contract(&env, &router_id, inv_id);
         let receipt = router.settle_muxed_invoice(&client_payer, &muxed_dest, &250_000_000, &true);
 
@@ -564,16 +662,14 @@ mod test {
         assert!(receipt.oracle_spread_bps <= 10);
         assert_eq!(tok_client.balance(&pq_id), 250_000_000);
 
-        // Verify W... strkey starts with 'W'
         let mut sk_buf = [0u8; 96];
         let sk_len = receipt.muxed_strkey.len() as usize;
         receipt.muxed_strkey.copy_into_slice(&mut sk_buf[..sk_len]);
         assert_eq!(sk_buf[0], b'W');
 
-        // Now disburse from PqSmartAccount using ML-DSA-65 post-quantum signature!
         let deadline = 1_797_570_000u64;
         let payload = pq_client.get_release_payload(&vendor_dest, &200_000_000, &inv_id, &deadline, &0);
-        let mut pbuf = [0u8; 256];
+        let mut pbuf = [0u8; 512];
         let plen = payload.len() as usize;
         payload.copy_into_slice(&mut pbuf[..plen]);
         let sig = sk.expanded_key().sign_deterministic(&pbuf[..plen], b"QUANTUMMUX_V1").unwrap();
@@ -599,20 +695,22 @@ mod test {
 
         let admin = Address::generate(&env);
         let merchant = Address::generate(&env);
-        let relayer = Address::generate(&env);
+        let rogue_relayer = Address::generate(&env);
         let treasury = Address::generate(&env);
         let guard_id = Address::generate(&env);
         let cctp_fwd = Address::generate(&env);
 
         let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
         let token_id = sac.address();
-        StellarAssetClient::new(&env, &token_id).mint(&relayer, &500_000_000);
+        StellarAssetClient::new(&env, &token_id).mint(&cctp_fwd, &500_000_000);
+        StellarAssetClient::new(&env, &token_id).mint(&rogue_relayer, &500_000_000);
 
         let router_id = env.register(MuxedInvoiceRouter, ());
         let router = MuxedInvoiceRouterClient::new(&env, &router_id);
         router.init(&admin, &treasury, &guard_id, &token_id, &cctp_fwd);
 
         let inv_id: u64 = 20260099;
+        let inv_id_2: u64 = 20260100;
         router.create_invoice(
             &merchant,
             &inv_id,
@@ -622,15 +720,126 @@ mod test {
             &1_797_650_000,
             &6,
         );
+        router.create_invoice(
+            &merchant,
+            &inv_id_2,
+            &String::from_str(&env, "PO-CCTP-BASE-100"),
+            &symbol_short!("USDC"),
+            &100_000_000,
+            &1_797_650_000,
+            &6,
+        );
 
         let muxed_dest = make_muxed_contract(&env, &router_id, inv_id);
+        let muxed_dest_2 = make_muxed_contract(&env, &router_id, inv_id_2);
         let att_hash = BytesN::from_array(&env, &[0xAB; 32]);
-        let receipt = router.record_cctp_inflow(&relayer, &muxed_dest, &100_000_000, &6, &7712, &att_hash);
+
+        // Unauthorized relayer must be rejected.
+        assert_eq!(
+            router.try_record_cctp_inflow(&rogue_relayer, &muxed_dest, &100_000_000, &6, &7712, &att_hash),
+            Err(Ok(RouterError::UnauthorizedRelayer))
+        );
+
+        // Wrong source domain must be rejected.
+        assert_eq!(
+            router.try_record_cctp_inflow(&cctp_fwd, &muxed_dest, &100_000_000, &99, &7712, &att_hash),
+            Err(Ok(RouterError::InvalidSourceDomain))
+        );
+
+        // Authorized CCTP forwarder succeeds.
+        let receipt = router.record_cctp_inflow(&cctp_fwd, &muxed_dest, &100_000_000, &6, &7712, &att_hash);
         assert!(receipt.via_cctp);
         assert_eq!(receipt.invoice_id, inv_id);
 
-        // Duplicate settlement must fail
-        let dup = router.try_record_cctp_inflow(&relayer, &muxed_dest, &100_000_000, &6, &7713, &att_hash);
-        assert_eq!(dup, Err(Ok(RouterError::InvoiceAlreadyPaid)));
+        // Duplicate settlement of the same invoice must fail.
+        assert_eq!(
+            router.try_record_cctp_inflow(&cctp_fwd, &muxed_dest, &100_000_000, &6, &7713, &att_hash),
+            Err(Ok(RouterError::InvoiceAlreadyPaid))
+        );
+
+        // Replaying the same (source_domain, cctp_nonce) on a DIFFERENT invoice must fail.
+        assert_eq!(
+            router.try_record_cctp_inflow(&cctp_fwd, &muxed_dest_2, &100_000_000, &6, &7712, &att_hash),
+            Err(Ok(RouterError::DuplicateCctpNonce))
+        );
+    }
+
+    #[test]
+    fn test_router_validation_and_adversarial_edge_cases() {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(1_797_564_500);
+
+        let admin = Address::generate(&env);
+        let merchant = Address::generate(&env);
+        let payer = Address::generate(&env);
+        let treasury = Address::generate(&env);
+        let guard_id = Address::generate(&env);
+        let cctp_fwd = Address::generate(&env);
+
+        let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        let token_id = sac.address();
+        StellarAssetClient::new(&env, &token_id).mint(&payer, &500_000_000);
+        StellarAssetClient::new(&env, &token_id).mint(&cctp_fwd, &500_000_000);
+
+        let router_id = env.register(MuxedInvoiceRouter, ());
+        let other_contract = env.register(MuxedInvoiceRouter, ());
+        let router = MuxedInvoiceRouterClient::new(&env, &router_id);
+        router.init(&admin, &treasury, &guard_id, &token_id, &cctp_fwd);
+
+        // Re-init rejected.
+        assert_eq!(
+            router.try_init(&admin, &treasury, &guard_id, &token_id, &cctp_fwd),
+            Err(Ok(RouterError::AlreadyInitialized))
+        );
+
+        // Zero / negative expected amount rejected.
+        assert_eq!(
+            router.try_create_invoice(&merchant, &1, &String::from_str(&env, "A"), &symbol_short!("USDC"), &0, &1_797_650_000, &6),
+            Err(Ok(RouterError::InvalidAmount))
+        );
+        assert_eq!(
+            router.try_create_invoice(&merchant, &1, &String::from_str(&env, "A"), &symbol_short!("USDC"), &-10, &1_797_650_000, &6),
+            Err(Ok(RouterError::InvalidAmount))
+        );
+
+        // Past due_timestamp rejected on creation.
+        assert_eq!(
+            router.try_create_invoice(&merchant, &1, &String::from_str(&env, "A"), &symbol_short!("USDC"), &100, &1_797_564_000, &6),
+            Err(Ok(RouterError::InvoiceExpired))
+        );
+
+        router.create_invoice(&merchant, &10, &String::from_str(&env, "PO-10"), &symbol_short!("USDC"), &100_000_000, &1_797_565_000, &6);
+
+        // Duplicate invoice_id rejected.
+        assert_eq!(
+            router.try_create_invoice(&merchant, &10, &String::from_str(&env, "PO-10B"), &symbol_short!("USDC"), &100_000_000, &1_797_565_000, &6),
+            Err(Ok(RouterError::InvoiceAlreadyExists))
+        );
+
+        // Wrong destination contract rejected.
+        let wrong_mux = make_muxed_contract(&env, &other_contract, 10);
+        assert_eq!(
+            router.try_settle_muxed_invoice(&payer, &wrong_mux, &100_000_000, &false),
+            Err(Ok(RouterError::WrongDestinationContract))
+        );
+
+        // Underpayment rejected.
+        let right_mux = make_muxed_contract(&env, &router_id, 10);
+        assert_eq!(
+            router.try_settle_muxed_invoice(&payer, &right_mux, &99_999_999, &false),
+            Err(Ok(RouterError::Underpayment))
+        );
+
+        // Expired invoice rejected on both settle_muxed_invoice and record_cctp_inflow.
+        env.ledger().set_timestamp(1_797_565_001);
+        assert_eq!(
+            router.try_settle_muxed_invoice(&payer, &right_mux, &100_000_000, &false),
+            Err(Ok(RouterError::InvoiceExpired))
+        );
+        assert_eq!(
+            router.try_record_cctp_inflow(&cctp_fwd, &right_mux, &100_000_000, &6, &1, &BytesN::from_array(&env, &[1u8; 32])),
+            Err(Ok(RouterError::InvoiceExpired))
+        );
     }
 }

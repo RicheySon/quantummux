@@ -234,7 +234,7 @@ export default function QuantumMuxDashboard() {
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#050811]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500/20 to-violet-500/20 ring-1 ring-cyan-400/40">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10">
               <ShieldCheck className="h-5 w-5 text-cyan-300" />
             </div>
             <div>
@@ -274,7 +274,7 @@ export default function QuantumMuxDashboard() {
 
       <main className="mx-auto max-w-7xl space-y-6 px-6 py-8">
         {/* Hero Banner */}
-        <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/90 via-[#0a1024] to-slate-900/90 p-6 shadow-2xl">
+        <section className="rounded-2xl border border-slate-800/90 bg-[#0b101d] p-6">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-2">
               <div className="flex flex-wrap gap-2 text-[11px] font-medium">

@@ -9,6 +9,8 @@ use soroban_sdk::{
 
 const CTX_AUTH: &[u8] = b"QUANTUMMUX_AUTH_V1";
 const CTX_TREASURY: &[u8] = b"QUANTUMMUX_V1";
+const INSTANCE_LIFETIME_THRESHOLD: u32 = 17_280;
+const INSTANCE_BUMP_AMOUNT: u32 = 518_400;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -20,6 +22,8 @@ pub enum PqError {
     DeadlineExpired = 4,
     InvalidNonce = 5,
     InvalidKeyRotation = 6,
+    InsufficientBalance = 7,
+    ArithmeticOverflow = 8,
 }
 
 #[contracttype]
@@ -81,6 +85,17 @@ pub struct PqKeyRotated {
 #[contract]
 pub struct PqSmartAccount;
 
+fn append_address_bytes(env: &Env, msg: &mut Bytes, addr: &Address) {
+    let s = addr.to_string();
+    // Stellar strkeys are 56 bytes (G/C) or 69 bytes (M/W); 128-byte buffer prevents overflow panics.
+    let mut buf = [0u8; 128];
+    let len = (s.len() as usize).min(buf.len());
+    let slice = &mut buf[..len];
+    s.copy_into_slice(slice);
+    msg.append(&Bytes::from_slice(env, &(len as u16).to_be_bytes()));
+    msg.append(&Bytes::from_slice(env, slice));
+}
+
 fn build_release_message(
     env: &Env,
     recipient: &Address,
@@ -89,25 +104,33 @@ fn build_release_message(
     deadline_ts: u64,
     nonce: u64,
 ) -> Bytes {
-    let mut msg = Bytes::from_slice(env, b"QMUX_RELEASE_V1:");
+    // Domain-separate by network ID and contract address to prevent cross-contract / cross-network replay.
+    let mut msg = Bytes::from_slice(env, b"QMUX_RELEASE_V2:");
+    msg.append(&Bytes::from_slice(env, &env.ledger().network_id().to_array()));
+    append_address_bytes(env, &mut msg, &env.current_contract_address());
     msg.append(&Bytes::from_slice(env, &invoice_id.to_be_bytes()));
     msg.append(&Bytes::from_slice(env, &amount.to_be_bytes()));
     msg.append(&Bytes::from_slice(env, &deadline_ts.to_be_bytes()));
     msg.append(&Bytes::from_slice(env, &nonce.to_be_bytes()));
-    let recip_str = recipient.to_string();
-    let mut buf = [0u8; 64];
-    let len = recip_str.len() as usize;
-    let slice = &mut buf[..len];
-    recip_str.copy_into_slice(slice);
-    msg.append(&Bytes::from_slice(env, slice));
+    append_address_bytes(env, &mut msg, recipient);
     msg
 }
 
 fn build_rotate_message(env: &Env, new_key_hash: &BytesN<32>, nonce: u64) -> Bytes {
-    let mut msg = Bytes::from_slice(env, b"QMUX_ROTATE_V1:");
+    let mut msg = Bytes::from_slice(env, b"QMUX_ROTATE_V2:");
+    msg.append(&Bytes::from_slice(env, &env.ledger().network_id().to_array()));
+    append_address_bytes(env, &mut msg, &env.current_contract_address());
     msg.append(&Bytes::from_slice(env, &nonce.to_be_bytes()));
     msg.append(&Bytes::from_slice(env, &new_key_hash.to_array()));
     msg
+}
+
+impl PqSmartAccount {
+    fn bump_instance(env: &Env) {
+        env.storage()
+            .instance()
+            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);
+    }
 }
 
 #[contractimpl]
@@ -122,6 +145,9 @@ impl PqSmartAccount {
     ) -> Result<TreasuryState, PqError> {
         if env.storage().instance().has(&DataKey::State) {
             return Err(PqError::AlreadyInitialized);
+        }
+        if high_value_threshold < 0 {
+            return Err(PqError::InvalidAmount);
         }
         admin.require_auth();
 
@@ -139,6 +165,7 @@ impl PqSmartAccount {
             verification_count: 0,
         };
         env.storage().instance().set(&DataKey::State, &state);
+        Self::bump_instance(&env);
         Ok(state)
     }
 
@@ -159,8 +186,9 @@ impl PqSmartAccount {
         env.crypto()
             .ml_dsa_65_verify(&state.pq_public_key, &message, &signature, &context);
 
-        state.verification_count += 1;
+        state.verification_count = state.verification_count.saturating_add(1);
         env.storage().instance().set(&DataKey::State, &state);
+        Self::bump_instance(&env);
 
         let msg_hash: BytesN<32> = env.crypto().sha256(&message).into();
         PqVerified {
@@ -192,6 +220,10 @@ impl PqSmartAccount {
         if amount <= 0 {
             return Err(PqError::InvalidAmount);
         }
+        let contract_addr = env.current_contract_address();
+        if recipient == contract_addr {
+            return Err(PqError::InvalidAmount);
+        }
         let now = env.ledger().timestamp();
         if now > deadline_ts {
             return Err(PqError::DeadlineExpired);
@@ -200,18 +232,30 @@ impl PqSmartAccount {
             return Err(PqError::InvalidNonce);
         }
 
+        let token_client = token::Client::new(&env, &state.token);
+        if token_client.balance(&contract_addr) < amount {
+            return Err(PqError::InsufficientBalance);
+        }
+
         let msg = build_release_message(&env, &recipient, amount, invoice_id, deadline_ts, nonce);
         let ctx = Bytes::from_slice(&env, CTX_TREASURY);
         env.crypto()
             .ml_dsa_65_verify(&state.pq_public_key, &msg, &signature, &ctx);
 
-        state.nonce += 1;
-        state.total_released += amount;
-        state.verification_count += 1;
+        // Checks-Effects-Interactions: commit state updates before external token transfer.
+        state.nonce = state
+            .nonce
+            .checked_add(1)
+            .ok_or(PqError::ArithmeticOverflow)?;
+        state.total_released = state
+            .total_released
+            .checked_add(amount)
+            .ok_or(PqError::ArithmeticOverflow)?;
+        state.verification_count = state.verification_count.saturating_add(1);
         env.storage().instance().set(&DataKey::State, &state);
+        Self::bump_instance(&env);
 
-        let token_client = token::Client::new(&env, &state.token);
-        token_client.transfer(&env.current_contract_address(), &recipient, &amount);
+        token_client.transfer(&contract_addr, &recipient, &amount);
 
         TreasuryReleased {
             invoice_id,
@@ -222,7 +266,7 @@ impl PqSmartAccount {
         }
         .publish(&env);
 
-        Ok(token_client.balance(&env.current_contract_address()))
+        Ok(token_client.balance(&contract_addr))
     }
 
     /// Rotate the corporate ML-DSA-65 verifying key, authorized by a valid ML-DSA-65 signature from the current key.
@@ -256,9 +300,13 @@ impl PqSmartAccount {
         let old_key_hash = state.pq_key_hash.clone();
         state.pq_public_key = new_public_key;
         state.pq_key_hash = new_key_hash.clone();
-        state.nonce += 1;
-        state.verification_count += 1;
+        state.nonce = state
+            .nonce
+            .checked_add(1)
+            .ok_or(PqError::ArithmeticOverflow)?;
+        state.verification_count = state.verification_count.saturating_add(1);
         env.storage().instance().set(&DataKey::State, &state);
+        Self::bump_instance(&env);
 
         PqKeyRotated {
             old_key_hash,
@@ -286,6 +334,10 @@ impl PqSmartAccount {
         nonce: u64,
     ) -> Bytes {
         build_release_message(&env, &recipient, amount, invoice_id, deadline_ts, nonce)
+    }
+
+    pub fn get_rotate_payload(env: Env, new_key_hash: BytesN<32>, nonce: u64) -> Bytes {
+        build_rotate_message(&env, &new_key_hash, nonce)
     }
 }
 
@@ -336,6 +388,13 @@ mod test {
         sig.encode().as_slice().try_into().unwrap()
     }
 
+    fn sign_bytes(sk: &SigningKey<MlDsa65>, payload: &Bytes, ctx: &[u8]) -> [u8; 3309] {
+        let mut buf = [0u8; 512];
+        let len = payload.len() as usize;
+        payload.copy_into_slice(&mut buf[..len]);
+        sign_mldsa65(sk, &buf[..len], ctx)
+    }
+
     #[test]
     fn test_ml_dsa_65_verify_and_treasury_release() {
         let env = Env::default();
@@ -357,6 +416,12 @@ mod test {
         let state = client.init(&admin, &BytesN::from_array(&env, &pk_arr), &10_000_000, &token_id);
         assert_eq!(state.nonce, 0);
 
+        // Re-init rejected
+        assert_eq!(
+            client.try_init(&admin, &BytesN::from_array(&env, &pk_arr), &10_000_000, &token_id),
+            Err(Ok(PqError::AlreadyInitialized))
+        );
+
         // Fund PQ treasury
         sac_client.mint(&contract_id, &500_000_000);
         assert_eq!(tok_client.balance(&contract_id), 500_000_000);
@@ -376,11 +441,8 @@ mod test {
         let invoice_id: u64 = 20260001;
         let deadline: u64 = 1_797_568_000;
         let payload = client.get_release_payload(&vendor, &amount, &invoice_id, &deadline, &0);
-        let mut payload_vec = [0u8; 256];
-        let plen = payload.len() as usize;
-        payload.copy_into_slice(&mut payload_vec[..plen]);
+        let rel_sig = sign_bytes(&sk, &payload, CTX_TREASURY);
 
-        let rel_sig = sign_mldsa65(&sk, &payload_vec[..plen], CTX_TREASURY);
         let rem = client.release_treasury(
             &vendor,
             &amount,
@@ -391,6 +453,19 @@ mod test {
         );
         assert_eq!(rem, 375_000_000);
         assert_eq!(tok_client.balance(&vendor), 125_000_000);
+
+        // Replay of the exact same release signature with nonce 0 must fail
+        assert_eq!(
+            client.try_release_treasury(
+                &vendor,
+                &amount,
+                &invoice_id,
+                &deadline,
+                &0,
+                &BytesN::from_array(&env, &rel_sig),
+            ),
+            Err(Ok(PqError::InvalidNonce))
+        );
 
         let st2 = client.get_state();
         assert_eq!(st2.nonce, 1);
@@ -415,7 +490,7 @@ mod test {
 
         let msg = b"Tamper test message";
         let mut sig = sign_mldsa65(&sk, msg, CTX_TREASURY);
-        sig[100] ^= 0xFF; // Flip bits in ML-DSA-65 signature
+        sig[100] ^= 0xFF;
 
         client.verify_pq_proof(
             &Bytes::from_slice(&env, msg),
@@ -439,13 +514,22 @@ mod test {
         let client = PqSmartAccountClient::new(&env, &contract_id);
         client.init(&admin, &BytesN::from_array(&env, &pk1), &10_000_000, &token_id);
 
-        let new_hash: BytesN<32> = env.crypto().sha256(&Bytes::from_slice(&env, &pk2)).into();
-        let mut rot_msg = [0u8; 15 + 8 + 32];
-        rot_msg[..15].copy_from_slice(b"QMUX_ROTATE_V1:");
-        rot_msg[15..23].copy_from_slice(&0u64.to_be_bytes());
-        rot_msg[23..55].copy_from_slice(&new_hash.to_array());
+        // Rotating to the same key must fail
+        let same_hash: BytesN<32> = env.crypto().sha256(&Bytes::from_slice(&env, &pk1)).into();
+        let same_payload = client.get_rotate_payload(&same_hash, &0);
+        let same_sig = sign_bytes(&sk1, &same_payload, CTX_TREASURY);
+        assert_eq!(
+            client.try_rotate_pq_key(
+                &BytesN::from_array(&env, &pk1),
+                &0,
+                &BytesN::from_array(&env, &same_sig),
+            ),
+            Err(Ok(PqError::InvalidKeyRotation))
+        );
 
-        let rot_sig = sign_mldsa65(&sk1, &rot_msg, CTX_TREASURY);
+        let new_hash: BytesN<32> = env.crypto().sha256(&Bytes::from_slice(&env, &pk2)).into();
+        let rot_payload = client.get_rotate_payload(&new_hash, &0);
+        let rot_sig = sign_bytes(&sk1, &rot_payload, CTX_TREASURY);
         let returned_hash = client.rotate_pq_key(
             &BytesN::from_array(&env, &pk2),
             &0,
@@ -462,5 +546,110 @@ mod test {
             &Bytes::from_slice(&env, CTX_TREASURY),
         );
         assert_eq!(cnt, 2);
+    }
+
+    #[test]
+    fn test_release_validation_edge_cases() {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(1_797_564_000);
+
+        let admin = Address::generate(&env);
+        let vendor = Address::generate(&env);
+        let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        let token_id = sac.address();
+        let sac_client = StellarAssetClient::new(&env, &token_id);
+
+        let (sk, pk_arr) = make_keypair(55);
+        let contract_id = env.register(PqSmartAccount, ());
+        let client = PqSmartAccountClient::new(&env, &contract_id);
+
+        // Negative threshold rejected
+        assert_eq!(
+            client.try_init(&admin, &BytesN::from_array(&env, &pk_arr), &-1, &token_id),
+            Err(Ok(PqError::InvalidAmount))
+        );
+
+        client.init(&admin, &BytesN::from_array(&env, &pk_arr), &10_000_000, &token_id);
+        sac_client.mint(&contract_id, &100_000_000);
+
+        let dummy_sig = BytesN::from_array(&env, &[0u8; 3309]);
+
+        // Zero and negative amount rejected
+        assert_eq!(
+            client.try_release_treasury(&vendor, &0, &1, &1_797_568_000, &0, &dummy_sig),
+            Err(Ok(PqError::InvalidAmount))
+        );
+        assert_eq!(
+            client.try_release_treasury(&vendor, &-50, &1, &1_797_568_000, &0, &dummy_sig),
+            Err(Ok(PqError::InvalidAmount))
+        );
+        // Self-transfer rejected
+        assert_eq!(
+            client.try_release_treasury(&contract_id, &10, &1, &1_797_568_000, &0, &dummy_sig),
+            Err(Ok(PqError::InvalidAmount))
+        );
+        // Expired deadline rejected
+        assert_eq!(
+            client.try_release_treasury(&vendor, &10, &1, &1_797_563_999, &0, &dummy_sig),
+            Err(Ok(PqError::DeadlineExpired))
+        );
+        // Insufficient balance rejected cleanly
+        assert_eq!(
+            client.try_release_treasury(&vendor, &200_000_000, &1, &1_797_568_000, &0, &dummy_sig),
+            Err(Ok(PqError::InsufficientBalance))
+        );
+
+        // Verify valid payload signs cleanly with real key
+        let payload = client.get_release_payload(&vendor, &50_000_000, &1, &1_797_568_000, &0);
+        let sig = sign_bytes(&sk, &payload, CTX_TREASURY);
+        let rem = client.release_treasury(
+            &vendor,
+            &50_000_000,
+            &1,
+            &1_797_568_000,
+            &0,
+            &BytesN::from_array(&env, &sig),
+        );
+        assert_eq!(rem, 50_000_000);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_cross_contract_signature_replay_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(1_797_564_000);
+
+        let admin = Address::generate(&env);
+        let vendor = Address::generate(&env);
+        let sac = env.register_stellar_asset_contract_v2(Address::generate(&env));
+        let token_id = sac.address();
+        let sac_client = StellarAssetClient::new(&env, &token_id);
+
+        // Two distinct treasury contracts sharing the same corporate ML-DSA-65 public key.
+        let (sk, pk_arr) = make_keypair(77);
+        let c1_id = env.register(PqSmartAccount, ());
+        let c2_id = env.register(PqSmartAccount, ());
+        let c1 = PqSmartAccountClient::new(&env, &c1_id);
+        let c2 = PqSmartAccountClient::new(&env, &c2_id);
+
+        c1.init(&admin, &BytesN::from_array(&env, &pk_arr), &10_000_000, &token_id);
+        c2.init(&admin, &BytesN::from_array(&env, &pk_arr), &10_000_000, &token_id);
+        sac_client.mint(&c1_id, &100_000_000);
+        sac_client.mint(&c2_id, &100_000_000);
+
+        // Sign payload bound to Contract 1, then attempt to replay it on Contract 2 -> must panic in ml_dsa_65_verify!
+        let payload_c1 = c1.get_release_payload(&vendor, &50_000_000, &1, &1_797_568_000, &0);
+        let sig_c1 = sign_bytes(&sk, &payload_c1, CTX_TREASURY);
+
+        c2.release_treasury(
+            &vendor,
+            &50_000_000,
+            &1,
+            &1_797_568_000,
+            &0,
+            &BytesN::from_array(&env, &sig_c1),
+        );
     }
 }
