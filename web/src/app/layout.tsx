@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "QuantumMux — Post-Quantum B2B Treasury & Muxed Invoice Router on Stellar",
   description:
-    "Protocol 30 (Bell) CAP-87 ML-DSA-65 Post-Quantum Smart Treasury, CAP-84 W... Single-Contract B2B Invoice Router, Dual SEP-40 Oracle Guard, and Circle CCTP Domain 27 Settlement on Stellar.",
+    "Protocol 30 (Bell) CAP-87 ML-DSA-65 Post-Quantum Smart Treasury, CAP-84 W... Single-Contract B2B Invoice Router, Dual SEP-40 Oracle Guard, and a CCTP-style inflow hook on Stellar Testnet.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

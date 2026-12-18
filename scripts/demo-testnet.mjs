@@ -5,9 +5,9 @@
  *   1. Dual-Oracle SEP-40 Price Guard check (live Reflector Testnet + SecondaryOracle)
  *   2. B2B Invoice creation + deterministic CAP-84 W... Muxed Contract Address derivation
  *   3. Live Testnet payment & auto-reconciliation via W... Muxed Contract Address (with on-chain Oracle check)
- *   4. Live CAP-87 native ML-DSA-65 Post-Quantum signature verification on-chain (3309-byte FIPS 204 sig)
- *   5. Live CAP-87 ML-DSA-65 Post-Quantum Treasury Disbursement to vendor address
- *   6. Live Circle CCTP Domain 27 W... inflow reconciliation
+ *   4. CCTP-style W... inflow recorded by the configured cctp_forwarder (+ unauthorized caller and nonce replay rejection checks)
+ *   5. CAP-87 native ML-DSA-65 signature verification on-chain (3309-byte FIPS 204 sig) [needs local PQ key]
+ *   6. CAP-87 ML-DSA-65 treasury disbursement signed over the on-chain QMUX_RELEASE_V2 payload [needs local PQ key]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -119,29 +119,14 @@ async function simulateRead(sourcePub, contractId, method, args = []) {
   return sim.result ? scValToNative(sim.result.retval) : null;
 }
 
-function buildReleasePayload(recipientStr, amount, invoiceId, deadlineTs, nonce) {
-  const prefix = Buffer.from("QMUX_RELEASE_V1:", "utf8");
-  const invBuf = Buffer.alloc(8);
-  invBuf.writeBigUInt64BE(BigInt(invoiceId));
-  const amtBuf = Buffer.alloc(16);
-  // i128 big-endian (positive values)
-  amtBuf.writeBigUInt64BE(0n, 0);
-  amtBuf.writeBigUInt64BE(BigInt(amount), 8);
-  const dlBuf = Buffer.alloc(8);
-  dlBuf.writeBigUInt64BE(BigInt(deadlineTs));
-  const nonceBuf = Buffer.alloc(8);
-  nonceBuf.writeBigUInt64BE(BigInt(nonce));
-  const recipBuf = Buffer.from(recipientStr, "utf8");
-  return Buffer.concat([prefix, invBuf, amtBuf, dlBuf, nonceBuf, recipBuf]);
-}
-
 async function main() {
   const deployment = JSON.parse(fs.readFileSync(DEPLOY_FILE, "utf8"));
   const { pqSmartAccount, muxedInvoiceRouter, oraclePriceGuard, secondaryOracle, reflectorCexOracle } =
     deployment.contracts;
+  const configuredRelayer = deployment.contracts.configuredCctpRelayer;
 
   console.log("╔══════════════════════════════════════════════════════════════════╗");
-  console.log("║  QuantumMux — Protocol 30 (Bell) Live Stellar Testnet Testbed    ║");
+  console.log("║  QuantumMux — Protocol 30 (Bell) Stellar Testnet run    ║");
   console.log("╚══════════════════════════════════════════════════════════════════╝");
 
   // Create fresh Friendbot-funded client payer & vendor recipient for this live run
@@ -164,7 +149,7 @@ async function main() {
 
     // Sync SecondaryOracle with current Reflector XLM & USDC prices
     const reflXlm = await simulateRead(clientKp.publicKey(), reflectorCexOracle, "lastprice", [
-      nativeToScVal({ Other: "XLM" }),
+      xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol("XLM")]),
     ]).catch(() => null);
     if (reflXlm && reflXlm.price) {
       const p2 = (BigInt(reflXlm.price) * 10003n) / 10000n;
@@ -192,7 +177,7 @@ async function main() {
   const amountStroops = 25_000_000n; // 2.5 XLM test settlement
   const { w: muxedW, scVal: muxedScVal } = buildMuxedScVal(muxedInvoiceRouter, invoiceId);
 
-  console.log(`\n[2/6] Creating B2B Invoice #${invoiceId} (zero per-invoice contract rent)...`);
+  console.log(`\n[2/6] Creating B2B Invoice #${invoiceId}...`);
   const createTx = await invokeContract(clientKp, muxedInvoiceRouter, "create_invoice", [
     new Address(clientKp.publicKey()).toScVal(),
     nativeToScVal(invoiceId, { type: "u64" }),
@@ -206,41 +191,69 @@ async function main() {
   console.log("     Tx:", createTx.explorer);
 
   // 3. Pay & Auto-Reconcile via CAP-84 W... Muxed Contract Address + On-Chain Dual-Oracle Check
-  console.log("\n[3/6] Paying W... Muxed Address & Auto-Reconciling on-chain...");
+  console.log("\n[3/6] Settling invoice by passing its W... muxed address to settle_muxed_invoice...");
   const settleTx = await invokeContract(clientKp, muxedInvoiceRouter, "settle_muxed_invoice", [
     new Address(clientKp.publicKey()).toScVal(),
     muxedScVal,
     nativeToScVal(amountStroops, { type: "i128" }),
     nativeToScVal(true, { type: "bool" }),
   ]);
-  console.log("  ✅ W... Invoice Auto-Reconciled & Swept to PqSmartAccount Treasury!");
+  console.log("  ✅ Invoice reconciled from the W... muxed id; payer funds moved to the configured treasury_account.");
   console.log(`     Ledger: ${settleTx.ledger} | Oracle Spread: ${settleTx.retval?.oracle_spread_bps} bps`);
   console.log("     Tx:", settleTx.explorer);
 
-  // 4. Circle CCTP Domain 27 Cross-Chain USDC Inflow Reconciliation
+  // 4. CCTP-style inflow: only the configured cctp_forwarder may call record_cctp_inflow.
   const cctpInvId = invoiceId + 1n;
   const { w: cctpW, scVal: cctpScVal } = buildMuxedScVal(muxedInvoiceRouter, cctpInvId);
-  console.log(`\n[4/6] Testing Circle CCTP Domain 27 Inflow into W... Invoice #${cctpInvId}...`);
+  console.log('\n[4/6] CCTP-style inflow into W... invoice #' + cctpInvId + ' (configured relayer: ' + configuredRelayer + ')...');
   await invokeContract(clientKp, muxedInvoiceRouter, "create_invoice", [
     new Address(clientKp.publicKey()).toScVal(),
     nativeToScVal(cctpInvId, { type: "u64" }),
-    nativeToScVal(`PO-CCTP-SEPOLIA-${cctpInvId}`, { type: "string" }),
-    nativeToScVal("USDC", { type: "symbol" }),
+    nativeToScVal('PO-CCTP-SEPOLIA-' + cctpInvId, { type: "string" }),
+    nativeToScVal("XLM", { type: "symbol" }),
     nativeToScVal(15_000_000n, { type: "i128" }),
     nativeToScVal(dueTs, { type: "u64" }),
     nativeToScVal(6, { type: "u32" }),
   ]);
-  const attestationHash = crypto.createHash("sha256").update(`cctp-domain27-${cctpInvId}`).digest();
-  const cctpTx = await invokeContract(clientKp, muxedInvoiceRouter, "record_cctp_inflow", [
-    new Address(clientKp.publicKey()).toScVal(),
+  const cctpNonce = BigInt(Math.floor(Date.now() / 1000));
+  // Placeholder hash: no Circle Iris attestation is fetched or verified by this demo.
+  const attestationHash = crypto.createHash("sha256").update('demo-placeholder-' + cctpInvId).digest();
+  const cctpArgs = (relayer, nonce) => [
+    new Address(relayer).toScVal(),
     cctpScVal,
     nativeToScVal(15_000_000n, { type: "i128" }),
     nativeToScVal(6, { type: "u32" }),
-    nativeToScVal(9001n, { type: "u64" }),
+    nativeToScVal(nonce, { type: "u64" }),
     nativeToScVal(attestationHash, { type: "bytes" }),
-  ]);
-  console.log("  ✅ CCTP Domain 27 Inflow Reconciled via W... Address:", cctpW);
-  console.log("     Tx:", cctpTx.explorer);
+  ];
+
+  // Negative check (simulation only): an unconfigured caller must be rejected with UnauthorizedRelayer (#11).
+  let unauthorizedRejected = false;
+  try {
+    await simulateRead(clientKp.publicKey(), muxedInvoiceRouter, "record_cctp_inflow", cctpArgs(clientKp.publicKey(), cctpNonce));
+  } catch (e) {
+    unauthorizedRejected = String(e).includes("#11");
+  }
+  console.log('  ' + (unauthorizedRejected ? "OK" : "FAIL") + ' Unauthorized caller rejected (UnauthorizedRelayer #11): ' + unauthorizedRejected);
+
+  let cctpTx = null;
+  let replayRejected = null;
+  if (deployerKp && configuredRelayer === deployerKp.publicKey()) {
+    cctpTx = await invokeContract(deployerKp, muxedInvoiceRouter, "record_cctp_inflow", cctpArgs(configuredRelayer, cctpNonce));
+    console.log("  OK Inflow recorded by the configured relayer for W... address:", cctpW);
+    console.log("     Tx:", cctpTx.explorer);
+    // Negative check: reusing the same (source_domain, nonce) must fail with DuplicateCctpNonce (#12).
+    try {
+      await simulateRead(clientKp.publicKey(), muxedInvoiceRouter, "record_cctp_inflow", cctpArgs(configuredRelayer, cctpNonce));
+      replayRejected = false;
+    } catch (e) {
+      replayRejected = String(e).includes("#12");
+    }
+    console.log('  ' + (replayRejected ? "OK" : "FAIL") + ' Replayed CCTP nonce rejected (DuplicateCctpNonce #12): ' + replayRejected);
+  } else {
+    console.log("  -> Public judge mode: the configured relayer key is not on this machine, so the authorized inflow is not re-sent.");
+    console.log("     The recorded authorized inflow tx is listed in deployments.testnet.json (verifiedTransactions.cctpDomain27Inflow).");
+  }
 
   let pqVerifyTx = null;
   let pqReleaseTx = null;
@@ -266,7 +279,19 @@ async function main() {
     const currentNonce = BigInt(pqState.nonce);
     const releaseAmt = 10_000_000n; // 1.0 XLM
     const deadlineTs = BigInt(Math.floor(Date.now() / 1000) + 3600);
-    const payload = buildReleasePayload(vendorKp.publicKey(), releaseAmt, invoiceId, deadlineTs, currentNonce);
+    // Canonical domain-separated QMUX_RELEASE_V2 payload (binds network id + contract address), built by the contract.
+    const payloadRaw = await simulateRead(clientKp.publicKey(), pqSmartAccount, "get_release_payload", [
+      new Address(vendorKp.publicKey()).toScVal(),
+      nativeToScVal(releaseAmt, { type: "i128" }),
+      nativeToScVal(invoiceId, { type: "u64" }),
+      nativeToScVal(deadlineTs, { type: "u64" }),
+      nativeToScVal(currentNonce, { type: "u64" }),
+    ]);
+    const payload = Buffer.from(payloadRaw);
+    if (payload.subarray(0, 16).toString("utf8") !== "QMUX_RELEASE_V2:") {
+      throw new Error("Unexpected release payload prefix: " + payload.subarray(0, 16).toString("utf8"));
+    }
+    console.log('     Payload from get_release_payload: ' + payload.length + ' bytes, prefix QMUX_RELEASE_V2');
     const relSig = ml_dsa65.sign(payload, pqSecretKey, { context: CTX_TREASURY });
 
     pqReleaseTx = await invokeContract(clientKp, pqSmartAccount, "release_treasury", [
@@ -285,7 +310,7 @@ async function main() {
       dualOracleGuardCheck: { hash: oracleTx.hash, ledger: oracleTx.ledger, explorer: oracleTx.explorer },
       createInvoice: { hash: createTx.hash, ledger: createTx.ledger, invoiceId: invoiceId.toString(), muxedW, explorer: createTx.explorer },
       settleMuxedInvoice: { hash: settleTx.hash, ledger: settleTx.ledger, invoiceId: invoiceId.toString(), muxedW, explorer: settleTx.explorer },
-      cctpDomain27Inflow: { hash: cctpTx.hash, ledger: cctpTx.ledger, invoiceId: cctpInvId.toString(), muxedW: cctpW, explorer: cctpTx.explorer },
+      cctpDomain27Inflow: { hash: cctpTx.hash, ledger: cctpTx.ledger, invoiceId: cctpInvId.toString(), muxedW: cctpW, relayer: configuredRelayer, unauthorizedCallerRejected: unauthorizedRejected, replayedNonceRejected: replayRejected, explorer: cctpTx.explorer },
       mlDsa65VerifyOnChain: { hash: pqVerifyTx.hash, ledger: pqVerifyTx.ledger, explorer: pqVerifyTx.explorer },
       mlDsa65TreasuryRelease: { hash: pqReleaseTx.hash, ledger: pqReleaseTx.ledger, vendor: vendorKp.publicKey(), explorer: pqReleaseTx.explorer },
     };
@@ -293,7 +318,7 @@ async function main() {
     console.log("\n✅ Saved all 6 verified Stellar Testnet tx hashes to deployments.testnet.json");
   } else {
     console.log("\n[5-6/6] Running in public Judge mode (no local deployer secret):");
-    console.log("  -> Local ML-DSA-65 keygen/sign self-test verified; existing on-chain ML-DSA-65 txs recorded in deployments.testnet.json.");
+    console.log("  -> No local ML-DSA-65 key: signing steps are skipped. Recorded on-chain ML-DSA-65 txs are in deployments.testnet.json.");
     const pqState = await simulateRead(clientKp.publicKey(), pqSmartAccount, "get_state", []);
     console.log(`  -> Live PqSmartAccount on-chain verification_count: ${pqState.verification_count}, nonce: ${pqState.nonce}`);
   }

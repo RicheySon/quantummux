@@ -1,29 +1,25 @@
-# AGENTS.md — QuantumMux Judge & Developer Guide
+# AGENTS.md: running and checking QuantumMux
 
-## Quick Verification Commands
-- **Rust contract unit & integration tests (CAP-87 ML-DSA-65, CAP-84 W..., Dual SEP-40 Oracle, CCTP):**
-  ```bash
-  cargo test -- --nocapture
-  ```
-- **Build optimized Protocol 30 WASM binaries:**
-  ```bash
-  stellar contract build
-  ```
-- **Run 1-command live Stellar Testnet verification (no secrets required):**
-  ```bash
-  npm install && npm run demo:testnet
-  ```
-- **Build Next.js web dashboard:**
-  ```bash
-  npm --prefix web install && npm --prefix web run build
-  ```
+## Commands
 
-## Repository Map
-- `contracts/pq-smart-account/` — `PqSmartAccount` implementing `CustomAccountInterface::__check_auth` + `env.crypto().ml_dsa_65_verify()` treasury release & key rotation.
-- `contracts/muxed-invoice-router/` — `MuxedInvoiceRouter` using `soroban_sdk::MuxedAddress` (`W...`) for zero-rent B2B invoice auto-reconciliation and CCTP Domain 27 inflows.
-- `contracts/oracle-price-guard/` — `OraclePriceGuard` calling two SEP-40 oracles (`lastprice`) with freshness & bps spread circuit breakers.
-- `contracts/secondary-oracle/` — SEP-40 secondary feed paired with live Reflector Testnet.
-- `scripts/deploy-testnet.mjs` — Full Testnet deployment & initialization script.
-- `scripts/demo-testnet.mjs` — 1-command live Testnet judge testbed.
-- `web/` — Next.js 15 + React 19 + Tailwind CSS v4 dashboard with live Testnet RPC reads, Judge Sandbox API routes, and browser-side FIPS 204 ML-DSA-65 signer.
-- `deployments.testnet.json` — Canonical registry of deployed Testnet Contract IDs and verified Transaction Hashes.
+```bash
+cargo test                                  # 12 contract tests
+stellar contract build                      # wasm32v1-none release builds
+npm install && npm run demo:testnet         # live Testnet run (see README "How to run")
+npm --prefix web install && npm --prefix web run build
+```
+
+CI (`.github/workflows/ci.yml`) runs `cargo test` and `npm --prefix web run build`.
+
+## Layout
+
+- `contracts/pq-smart-account/`: ML-DSA-65 verification for `release_treasury`, `rotate_pq_key` and `verify_pq_proof`; `get_release_payload` / `get_rotate_payload` return the `QMUX_RELEASE_V2` / `QMUX_ROTATE_V2` bytes to sign; `__check_auth` is implemented but not exercised by tests.
+- `contracts/muxed-invoice-router/`: invoices keyed by the `u64` ID inside a `W...` `MuxedAddress`; `record_cctp_inflow` restricted to the configured `cctp_forwarder` with nonce replay protection.
+- `contracts/oracle-price-guard/`: compares two SEP-40 feeds (live Reflector and the self-deployed `SecondaryOracle`).
+- `contracts/secondary-oracle/`: SEP-40 feed whose admin sets prices.
+- `scripts/deploy-testnet.mjs`: deploys and initializes all four contracts (needs the local key file).
+- `scripts/demo-testnet.mjs`: Testnet run described in the README.
+- `web/`: Next.js dashboard and Testnet API routes.
+- `deployments.testnet.json`: current contract IDs and transaction hashes, plus the superseded first deployment.
+
+Do not commit `.testnet-deployer.json`.

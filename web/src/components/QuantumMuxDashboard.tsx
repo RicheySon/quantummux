@@ -288,18 +288,18 @@ export default function QuantumMuxDashboard() {
                   Dual SEP-40 Oracle Guard
                 </span>
                 <span className="rounded-md bg-amber-500/15 px-2.5 py-1 text-amber-300 ring-1 ring-amber-500/30">
-                  Circle CCTP Domain 27
+                  CCTP-Style Inflow Hook
                 </span>
               </div>
               <h2 className="text-2xl font-bold tracking-tight text-white">
-                Zero-Rent B2B Invoice Routing into a Quantum-Safe Corporate Treasury
+                B2B Invoice Routing with W… Muxed Addresses and an ML-DSA-65 Treasury
               </h2>
               <p className="text-sm leading-relaxed text-slate-400">
-                One deployed Soroban router contract mints unlimited deterministic{" "}
-                <span className="mono text-cyan-300">W…</span> invoice deposit addresses with zero per-invoice
-                contract rent. Incoming domestic &amp; Circle CCTP USDC receivables pass dual-oracle FX checks and
-                sweep straight into a native <span className="text-violet-300">ML-DSA-65</span> post-quantum
-                treasury smart account.
+                One deployed Soroban router contract maps each 64-bit invoice ID to a deterministic{" "}
+                <span className="mono text-cyan-300">W…</span> muxed contract address, so no contract is deployed per
+                invoice. The payer calls <span className="mono">settle_muxed_invoice</span> with that W… address; the
+                router reads the invoice ID from it and moves the payer&rsquo;s tokens to the configured treasury
+                account (the <span className="text-violet-300">ML-DSA-65</span> PqSmartAccount on this deployment).
               </p>
             </div>
 
@@ -374,7 +374,7 @@ export default function QuantumMuxDashboard() {
               {status?.routerStats?.cctp_settled_count ?? "—"}
             </div>
             <div className="mt-1 text-xs text-slate-400">
-              Forwarder: <span className="mono text-amber-300">{short(c.cctpForwarder, 5, 5)}</span>
+              Relayer: project stand-in account
             </div>
           </div>
         </section>
@@ -413,7 +413,7 @@ export default function QuantumMuxDashboard() {
             { id: "router" as TabId, label: "CAP-84 W… Invoice Router", icon: Layers },
             { id: "pq" as TabId, label: "CAP-87 ML-DSA-65 Treasury", icon: Lock },
             { id: "oracle" as TabId, label: "Dual SEP-40 Oracle Guard", icon: Activity },
-            { id: "cctp" as TabId, label: "Circle CCTP Domain 27", icon: Globe },
+            { id: "cctp" as TabId, label: "CCTP-Style Inflow (not integrated)", icon: Globe },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -439,8 +439,8 @@ export default function QuantumMuxDashboard() {
               </h3>
               <p className="text-xs text-slate-400">
                 Any 64-bit B2B Invoice ID deterministically encodes onto the single{" "}
-                <span className="mono text-slate-300">{short(c.muxedInvoiceRouter)}</span> router contract — zero
-                per-invoice deployment cost.
+                <span className="mono text-slate-300">{short(c.muxedInvoiceRouter)}</span> router contract. No
+                contract is deployed per invoice.
               </p>
 
               <div className="space-y-3">
@@ -495,7 +495,7 @@ export default function QuantumMuxDashboard() {
                   <Play className="h-4 w-4" />
                   {sandboxBusy === "create_and_settle"
                     ? "Creating & Settling on Testnet…"
-                    : "Create & Pay W… Invoice on Stellar Testnet"}
+                    : "Create & Settle W… Invoice on Stellar Testnet"}
                 </button>
               </div>
             </div>
@@ -568,7 +568,9 @@ export default function QuantumMuxDashboard() {
               <p className="text-xs text-slate-400">
                 Corporate treasury secured natively by Protocol 30{" "}
                 <span className="mono text-violet-300">env.crypto().ml_dsa_65_verify()</span> (NIST FIPS 204
-                Category 3). Zero Ed25519 or ECDSA dependency for treasury disbursements.
+                Category 3). Releases and key
+                rotations are authorized only by an ML-DSA-65 signature. Contract deployment and{" "}
+                <span className="mono">init</span> use an ordinary Stellar account (Ed25519) once.
               </p>
 
               <dl className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs">
@@ -627,8 +629,8 @@ export default function QuantumMuxDashboard() {
                 Interactive Browser FIPS 204 ML-DSA-65 Signer &amp; Tamper Lab
               </h3>
               <p className="text-xs text-slate-400">
-                Generates a fresh lattice-based ML-DSA-65 keypair right in your browser, signs the canonical
-                disbursement payload with context <span className="mono text-violet-300">QUANTUMMUX_V1</span>,
+                Generates a fresh lattice-based ML-DSA-65 keypair right in your browser, signs the entered
+                message with context <span className="mono text-violet-300">QUANTUMMUX_V1</span>,
                 verifies it, and flips 1 bit to confirm cryptographic tamper rejection.
               </p>
 
@@ -693,8 +695,8 @@ export default function QuantumMuxDashboard() {
             <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 lg:col-span-6">
               <h3 className="text-base font-semibold text-white">Live Reflector SEP-40 Testnet Feeds</h3>
               <p className="text-xs text-slate-400">
-                <span className="mono text-emerald-300">OraclePriceGuard</span> queries two independent SEP-40
-                oracles on-chain, enforces freshness (&le;{status?.oracleConfig?.max_staleness_secs ?? "7200"}s) and
+                <span className="mono text-emerald-300">OraclePriceGuard</span> queries live Reflector Testnet and a
+                self-deployed, admin-maintained SEP-40 <span className="mono">SecondaryOracle</span>, enforces freshness (&le;{status?.oracleConfig?.max_staleness_secs ?? "7200"}s) and
                 maximum spread (&le;{status?.oracleConfig?.max_spread_bps ?? 150} bps), and halts settlement if
                 manipulated or stale.
               </p>
@@ -738,7 +740,7 @@ export default function QuantumMuxDashboard() {
                   <dd className="mono text-slate-200">{short(c.reflectorCexOracle, 8, 8)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Secondary SEP-40 Feed</dt>
+                  <dt className="text-slate-400">Secondary SEP-40 Feed (self-deployed)</dt>
                   <dd className="mono text-slate-200">{short(c.secondaryOracle, 8, 8)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -761,19 +763,20 @@ export default function QuantumMuxDashboard() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 lg:col-span-7">
               <h3 className="text-base font-semibold text-white">
-                Cross-Chain USDC Inflow: Base / Ethereum Sepolia → Stellar Domain 27
+                CCTP-Style Inflow Hook (Circle CCTP Domain 27 contracts listed, not integrated)
               </h3>
               <p className="text-xs leading-relaxed text-slate-400">
-                Circle CCTP on Stellar (Domain <span className="mono text-amber-300">27</span>) uses{" "}
-                <span className="mono text-amber-200">CctpForwarder</span> to receive attested cross-chain USDC and
-                forward directly to a <span className="mono text-cyan-300">W…</span> muxed contract address encoded
-                in the CCTP hook data — auto-settling foreign client invoices without bridges or wrapped tokens.
+                Circle&rsquo;s CCTP design on Stellar (Domain <span className="mono text-amber-300">27</span>) lets{" "}
+                <span className="mono text-amber-200">CctpForwarder</span> deliver minted USDC to a recipient named in
+                hook data. QuantumMux does not call or receive calls from Circle&rsquo;s contracts yet. Instead,{" "}
+                <span className="mono">record_cctp_inflow</span> lets one configured relayer address mark a W… invoice
+                as paid and move its own tokens to the treasury.
               </p>
 
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs">
                 <span className="rounded-md bg-blue-500/15 px-2.5 py-1 text-blue-300">Base Sepolia (Domain 6)</span>
                 <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
-                <span className="rounded-md bg-amber-500/15 px-2.5 py-1 text-amber-300">Circle Iris Attestation</span>
+                <span className="rounded-md bg-amber-500/15 px-2.5 py-1 text-amber-300">Circle Iris Attestation (not implemented)</span>
                 <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
                 <span className="rounded-md bg-cyan-500/15 px-2.5 py-1 text-cyan-300">
                   CctpForwarder (Domain 27) → W…
@@ -783,10 +786,11 @@ export default function QuantumMuxDashboard() {
               </div>
 
               <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-200/90">
-                <strong>Scope Disclosure:</strong> Triggering an end-to-end EVM Sepolia → Stellar burn requires a
-                funded Sepolia USDC wallet. The sandbox button below executes the real Stellar-side{" "}
-                <span className="mono">record_cctp_inflow</span> settlement hook on Stellar Testnet against a fresh{" "}
-                <span className="mono">W…</span> invoice address.
+                <strong>Scope disclosure:</strong> The Sepolia burn, Circle Iris attestation and Circle forwarder
+                delivery are not implemented. The configured relayer on this deployment is the project deployer
+                account. The contract does not verify the attestation hash; it stores it in an event. The button
+                below runs a live simulation showing that a caller other than the configured relayer is rejected
+                (UnauthorizedRelayer #11).
               </div>
 
               <button
@@ -796,13 +800,13 @@ export default function QuantumMuxDashboard() {
               >
                 <Globe className="h-4 w-4" />
                 {sandboxBusy === "cctp_inflow"
-                  ? "Reconciling CCTP Domain 27 Inflow…"
-                  : "Run Live CCTP Domain 27 Hook Settlement on Testnet"}
+                  ? "Simulating unauthorized inflow…"
+                  : "Check Relayer Restriction on Testnet (simulation)"}
               </button>
             </div>
 
             <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 lg:col-span-5">
-              <h3 className="text-base font-semibold text-white">Verified Circle CCTP Testnet Contracts</h3>
+              <h3 className="text-base font-semibold text-white">Circle CCTP Testnet Contracts (reference, not integrated)</h3>
               <dl className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs">
                 {[
                   { label: "TokenMessengerMinter (D27)", addr: c.cctpTokenMessengerMinter },
@@ -840,7 +844,7 @@ export default function QuantumMuxDashboard() {
                 { name: "PqSmartAccount (CAP-87 ML-DSA-65)", id: c.pqSmartAccount },
                 { name: "MuxedInvoiceRouter (CAP-84 W…)", id: c.muxedInvoiceRouter },
                 { name: "OraclePriceGuard (Dual SEP-40)", id: c.oraclePriceGuard },
-                { name: "SecondaryOracle (SEP-40 Feed)", id: c.secondaryOracle },
+                { name: "SecondaryOracle (self-deployed SEP-40 feed)", id: c.secondaryOracle },
               ].map((item) => (
                 <a
                   key={item.name}
@@ -865,8 +869,8 @@ export default function QuantumMuxDashboard() {
               {[
                 { label: "Dual-Oracle Guard Check (Reflector + Secondary)", tx: vtx.dualOracleGuardCheck },
                 { label: "Create B2B Invoice + CAP-84 W… Address", tx: vtx.createInvoice },
-                { label: "Pay W… & Auto-Reconcile into PQ Treasury", tx: vtx.settleMuxedInvoice },
-                { label: "Circle CCTP Domain 27 W… Inflow", tx: vtx.cctpDomain27Inflow },
+                { label: "Settle Invoice via W… Muxed Address", tx: vtx.settleMuxedInvoice },
+                { label: "CCTP-Style Inflow by Configured Relayer", tx: vtx.cctpDomain27Inflow },
                 { label: "CAP-87 Native ML-DSA-65 On-Chain Verify", tx: vtx.mlDsa65VerifyOnChain },
                 { label: "CAP-87 ML-DSA-65 PQ Treasury Release", tx: vtx.mlDsa65TreasuryRelease },
               ].map((item) => (

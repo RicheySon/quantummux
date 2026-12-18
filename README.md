@@ -1,112 +1,99 @@
-# QuantumMux — Post-Quantum B2B Treasury & Cross-Chain Invoice Router
+# QuantumMux: B2B invoice router with an ML-DSA-65 treasury on Stellar
 
-**Built for Stellar Hacks: Full Orbit (Protocol 30 "Bell")**
+QuantumMux is a testnet prototype for B2B invoice receivables. A merchant creates an invoice on one Soroban router contract, and each invoice gets a deterministic CAP-84 `W...` muxed contract address derived from its 64-bit invoice ID. When a payer settles, the router reads the invoice ID out of that `W...` address, marks the invoice paid, and moves the payer's tokens to a configured treasury account. Treasury payouts are authorized by NIST FIPS 204 ML-DSA-65 signatures, checked on-chain with the Protocol 30 (CAP-87) `ml_dsa_65_verify` host function.
 
-QuantumMux is a **B2B merchant/client invoice receivables router and post-quantum corporate smart treasury** on Stellar Soroban. It combines **Protocol 30 ("Bell") CAP-87 native ML-DSA-65 post-quantum signature verification**, **CAP-84 `W...` Muxed Contract Addresses**, a **Dual SEP-40 Oracle Price Guard** (Reflector Testnet + secondary feed), and **Circle CCTP Domain 27** cross-chain USDC settlement into a single on-chain settlement workflow.
+Built for Stellar Hacks: Full Orbit.
 
-> **Live Dashboard:** [https://quantummux-pi.vercel.app](https://quantummux-pi.vercel.app)  
-> **Network:** Stellar Testnet (`Protocol 30 "Bell"`, `soroban-sdk = 30.0.0`, `@stellar/stellar-sdk = 17.5.0`, `stellar-cli = 30.0.1`)
+- Live dashboard: https://quantummux-pi.vercel.app
+- Network: Stellar Testnet, Protocol 30. Toolchain: `soroban-sdk 30.0.0`, `stellar-cli 30.0.1`, `@stellar/stellar-sdk 17.5.0` (17.5.0 is the installed release; the Resources tab lists 17.4.0, and both carry the Protocol 30 XDR).
 
----
+## What it does
 
-## Why QuantumMux?
-
-1. **Zero Per-Invoice Contract Rent (CAP-84 `W...` Muxed Contract Addresses):**  
-   Traditional EVM/smart-contract invoicing deploys a forwarder/escrow contract per client or invoice. QuantumMux deploys **one** `MuxedInvoiceRouter` (`C...`) contract and deterministically encodes unlimited 64-bit B2B invoice IDs into **`W...` muxed contract addresses**. Incoming settlements extract the invoice ID via `MuxedAddress::id()`, auto-reconcile on-chain, and sweep funds directly into the corporate treasury.
-2. **Quantum-Safe Corporate Treasury (CAP-87 Native ML-DSA-65 / NIST FIPS 204):**  
-   `PqSmartAccount` implements Soroban's `CustomAccountInterface::__check_auth` and direct treasury disbursements verified natively by Protocol 30's `env.crypto().ml_dsa_65_verify()` (1,952-byte public key, 3,309-byte signature, domain-separated context `QUANTUMMUX_V1`, anti-replay nonces, and PQ-signed key rotation) — zero ECDSA/Ed25519 dependency for treasury releases.
-3. **Dual SEP-40 Oracle Deviation & Staleness Guard:**  
-   `OraclePriceGuard` queries **two independent SEP-40 oracles** (live Reflector Testnet CEX/DEX `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` + a secondary SEP-40 feed), enforcing freshness and maximum basis-point spread (`150 bps`) with an admin circuit breaker before settling FX-sensitive receivables.
-4. **Circle CCTP Domain 27 Cross-Chain USDC Routing:**  
-   Foreign clients on Base/Ethereum Sepolia can settle B2B invoices in native USDC via Circle's `CctpForwarder` (Stellar Domain 27), forwarding directly to the invoice's `W...` strkey via hook data and reconciling via `record_cctp_inflow`.
-
----
+1. **Invoice addresses (`MuxedInvoiceRouter`).** `create_invoice` stores an invoice under a `u64` ID. The invoice's `W...` address is the router contract ID plus that ID, computed off-chain by the client (`web/src/lib/stellar.ts`, `scripts/demo-testnet.mjs`). No contract is deployed per invoice. `settle_muxed_invoice(payer, destination: MuxedAddress, amount, verify_oracle)` checks that `destination` belongs to the router, takes `destination.id()` as the invoice ID, rejects unknown, already-paid, underpaid or expired invoices, and transfers `amount` from the payer to `cfg.treasury_account`. The `W...` address is passed as a call argument. The demo does not send a Stellar payment whose destination is the `W...` address itself.
+2. **Treasury (`PqSmartAccount`).** `release_treasury` and `rotate_pq_key` verify an ML-DSA-65 signature over a payload built by the contract. The payload starts with `QMUX_RELEASE_V2:` or `QMUX_ROTATE_V2:` and includes the network ID, the contract address, and a nonce, so a signature cannot be replayed on another network, another deployment, or twice. `verify_pq_proof` verifies an arbitrary message with the stored key. The contract also implements `CustomAccountInterface::__check_auth` with ML-DSA-65, but no test or testnet transaction exercises `__check_auth` yet, so the account-level authorization path is not demonstrated.
+3. **Price guard (`OraclePriceGuard`).** Reads `lastprice` and `decimals` from two SEP-40 contracts, normalizes decimals, rejects stale or future-dated prices, and rejects a spread above `max_spread_bps`. `settle_muxed_invoice` runs this check only when the caller passes `verify_oracle = true`.
+4. **CCTP-style inflow (`record_cctp_inflow`).** Lets the configured `cctp_forwarder` address mark a `W...` invoice paid, with `(source_domain, cctp_nonce)` replay protection. See the scope section for what this does not do.
 
 ## Architecture
 
 ```
-  [Foreign Client (Base/ETH Sepolia)]           [Domestic Stellar B2B Client]
-                 │                                            │
-        Circle CCTP (Domain 27)                      Pay W... Muxed Address
-         CctpForwarder Hook                                   │
-                 └──────────────────────┬─────────────────────┘
-                                        ▼
-                       ┌────────────────────────────────┐
-                       │  MuxedInvoiceRouter (CAP-84)   │
-                       │  Single C... → Unlimited W...  │
-                       └───────┬────────────────┬───────┘
-                               │                │
-                check_price()  ▼                ▼  token::transfer()
-               ┌──────────────────────┐  ┌──────────────────────────────┐
-               │   OraclePriceGuard   │  │   PqSmartAccount (CAP-87)    │
-               │ Reflector + Secondary│  │ Native ML-DSA-65 (FIPS 204)  │
-               │ Spread & Freshness   │  │ Treasury Release & Rotation  │
-               └──────────────────────┘  └──────────────┬───────────────┘
-                                                        │ ML-DSA-65 Signed
-                                                        ▼
-                                             [Vendor / Treasury Payout]
+ payer                      configured relayer (stand-in account)
+   |                                   |
+   | settle_muxed_invoice(W... id)     | record_cctp_inflow(W... id)
+   v                                   v
+ +-------------------------------------------+      check_price (if verify_oracle)
+ | MuxedInvoiceRouter                        | ---------------------------------> OraclePriceGuard
+ | invoice id = MuxedAddress::id()           |                                     |            |
+ +-------------------------------------------+                              Reflector    SecondaryOracle
+   | token transfer from payer / relayer                                    (live)       (self-deployed)
+   v
+ configured treasury_account = PqSmartAccount
+   |
+   | release_treasury(.., ML-DSA-65 signature over QMUX_RELEASE_V2 payload)
+   v
+ vendor
 ```
 
----
+## Stellar Testnet deployment (hardened contracts, commit 6ac9d4e)
 
-## Verified Stellar Testnet Deployment (Protocol 30)
-
-### Deployed Smart Contracts
-| Contract | Purpose | Testnet Contract ID |
+| Contract | Role | Contract ID |
 |---|---|---|
-| **PqSmartAccount** | CAP-87 ML-DSA-65 Post-Quantum Smart Treasury | [`CDL3ODWESDJWRGT3ESW3OAYXUI2J4D22XTHYW7FLOHQSPTLRFSAM3OV7`](https://stellar.expert/explorer/testnet/contract/CDL3ODWESDJWRGT3ESW3OAYXUI2J4D22XTHYW7FLOHQSPTLRFSAM3OV7) |
-| **MuxedInvoiceRouter** | CAP-84 `W...` Single-Contract B2B Invoice Router | [`CCVMPKRTXKNCHZPKL6GXROZDE3S2KUQ3DA2QHCZDV2Q7EUWYIANFYTA3`](https://stellar.expert/explorer/testnet/contract/CCVMPKRTXKNCHZPKL6GXROZDE3S2KUQ3DA2QHCZDV2Q7EUWYIANFYTA3) |
-| **OraclePriceGuard** | Dual SEP-40 Freshness & Spread Circuit Breaker | [`CD54IJAQIC2NGMJTO3BCOUV5Z6WXO53RWF7FCNW4B7FCPUGV4DRLMQRP`](https://stellar.expert/explorer/testnet/contract/CD54IJAQIC2NGMJTO3BCOUV5Z6WXO53RWF7FCNW4B7FCPUGV4DRLMQRP) |
-| **SecondaryOracle** | SEP-40 Secondary Price Feed (paired with Reflector) | [`CDWZ5RIBG3BMZM74TVIOQZAVQWWVVFIS7S5VRC7HHQC2MTUL5IRFDFYR`](https://stellar.expert/explorer/testnet/contract/CDWZ5RIBG3BMZM74TVIOQZAVQWWVVFIS7S5VRC7HHQC2MTUL5IRFDFYR) |
-| **Reflector CEX/DEX (Live)** | Primary SEP-40 Oracle (Testnet) | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
-| **Circle CCTP Forwarder** | Domain 27 Testnet Cross-Chain USDC Forwarder | `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ` |
+| PqSmartAccount | ML-DSA-65 verified releases and key rotation | [`CCQ52L42QNYQ5GKJBMUGEWWFBFWLFDH6ZL3KECL3I6JZBW6K3ZALZQRT`](https://stellar.expert/explorer/testnet/contract/CCQ52L42QNYQ5GKJBMUGEWWFBFWLFDH6ZL3KECL3I6JZBW6K3ZALZQRT) |
+| MuxedInvoiceRouter | Invoice records keyed by `W...` muxed ID | [`CBEIAZEGJ64BYNVC4QD6RUARE37MXUG2CVRX7XXUVA44E65QIZLT4YP2`](https://stellar.expert/explorer/testnet/contract/CBEIAZEGJ64BYNVC4QD6RUARE37MXUG2CVRX7XXUVA44E65QIZLT4YP2) |
+| OraclePriceGuard | Two-feed freshness and spread check | [`CAZRNHCS6PLVNBQ7KVUA5L36AVUQN34DMFSCSMRTZK2RNOU47MZVNPC4`](https://stellar.expert/explorer/testnet/contract/CAZRNHCS6PLVNBQ7KVUA5L36AVUQN34DMFSCSMRTZK2RNOU47MZVNPC4) |
+| SecondaryOracle | Self-deployed SEP-40 feed, prices set by its admin | [`CDGVAFS5TA4PHNZCDOZZCKUWSE7L4QPQRBRFDT42OTAXI5IRDIFRCTSK`](https://stellar.expert/explorer/testnet/contract/CDGVAFS5TA4PHNZCDOZZCKUWSE7L4QPQRBRFDT42OTAXI5IRDIFRCTSK) |
+| Reflector CEX/DEX | Live third-party SEP-40 oracle (primary feed) | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
 
-### Verified End-to-End Testnet Transactions
-| Step | Verification | Testnet Transaction Hash |
+On this deployment `MuxedInvoiceRouter.treasury_account` is the `PqSmartAccount` above. That is a deployment choice: the router accepts any address as `treasury_account` and does not check that it is a `PqSmartAccount`.
+
+The router's configured `cctp_forwarder` is the project deployer account `GCBINWEAXDMQOY2ECDXOHEZOFJIHELRYSPB4B4TYJR5NARFGMJT274HN`, used as a stand-in relayer. Circle's CCTP Domain 27 testnet contracts are listed in `deployments.testnet.json` for reference and are not called.
+
+### Transactions on the hardened contracts
+
+| Step | What it shows | Transaction |
 |---|---|---|
-| 1 | Dual-Oracle Guard Check (Reflector + Secondary, 10 bps spread) | [`031b46d53a74596e...`](https://stellar.expert/explorer/testnet/tx/031b46d53a74596ebbf722a81d292b0c0da4fea814b085b6fc52b17455b009d0) |
-| 2 | Create B2B Invoice `#20329729` → `WCVMPKRTXKNCHZPK...` | [`4c9bbb9da6671e15...`](https://stellar.expert/explorer/testnet/tx/4c9bbb9da6671e15e34d90e8db2f4634bd28722ece194b5e22dbdd195ca30170) |
-| 3 | Pay `W...` Muxed Address & Auto-Reconcile into PQ Treasury | [`6fb631ecc4a0803c...`](https://stellar.expert/explorer/testnet/tx/6fb631ecc4a0803cc781311a63fbaeba01cd3781ec1fc1732581c2f0e35e3736) |
-| 4 | Circle CCTP Domain 27 Inflow into `W...` Invoice `#20329730` | [`b028fc3d508e407f...`](https://stellar.expert/explorer/testnet/tx/b028fc3d508e407fedf4a8bbac764793312d501dccf5de5e910946414a760e9d) |
-| 5 | **CAP-87 Native ML-DSA-65 (3309B) On-Chain Proof Verification** | [`069385b01a74595b...`](https://stellar.expert/explorer/testnet/tx/069385b01a74595ba79f36599161d27b559531833b4f42efa6cc68f481160a9e) |
-| 6 | **CAP-87 ML-DSA-65 Post-Quantum Treasury Disbursement** | [`74855dea86107320...`](https://stellar.expert/explorer/testnet/tx/74855dea861073208802e33cad4a2bce3a6301a9ceefe25997f643a147dd3d7d) |
+| 1 | `OraclePriceGuard.check_price` for XLM (Reflector + SecondaryOracle) | [`ca77b707ac3a2cb7...`](https://stellar.expert/explorer/testnet/tx/ca77b707ac3a2cb76f30cf83d2e4ff7a27e3d221e3198fbf393ca13d668e4ddd) |
+| 2 | `create_invoice` #20310630, `W...` address `WBEIAZEGJ64BYNVC4QD6RUARE37MXUG2CVRX7XXUVA44E65QIZLT4AAAAAAACNPKM3O6S` | [`98961bd38155318e...`](https://stellar.expert/explorer/testnet/tx/98961bd38155318e651149c05d0f751c03d543cfb7bf1283ac3e50ab5bea455c) |
+| 3 | `settle_muxed_invoice` with the `W...` address, oracle check on | [`30218fc80ff209b1...`](https://stellar.expert/explorer/testnet/tx/30218fc80ff209b14f290053e82d6c07cda74d928adc5433523cc4ac2d1ac163) |
+| 4 | `record_cctp_inflow` #20310631 by the configured relayer | [`ddd75ba61ea7e708...`](https://stellar.expert/explorer/testnet/tx/ddd75ba61ea7e7088518ade8c944c0b5e76488c79452bdfee9b9179447be6050) |
+| 5 | `verify_pq_proof` with a real 3309-byte ML-DSA-65 signature | [`56e9685feb875194...`](https://stellar.expert/explorer/testnet/tx/56e9685feb875194dc052e164697e5f5ebc1c592bf1265f9c97a2e2c815bfe20) |
+| 6 | `release_treasury` signed over the `QMUX_RELEASE_V2` payload | [`7ee6a562907cb17d...`](https://stellar.expert/explorer/testnet/tx/7ee6a562907cb17db352c0aea262016a15ea44a68e8ca6d442028834ed6b4309) |
 
----
+In the same run, simulations confirmed that `record_cctp_inflow` rejects a caller other than the configured relayer (`UnauthorizedRelayer`, #11) and rejects a reused `(source_domain, cctp_nonce)` (`DuplicateCctpNonce`, #12).
 
-## How to Run (One-Command Judge Verification)
+The first deployment (contracts `CDL3ODWE...`, `CCVMPKRT...`, `CD54IJAQ...`, `CDWZ5RIB...`) is superseded by the security fixes and is kept under `previousDeployment` in `deployments.testnet.json`.
 
-### Prerequisites
-- Rust `>= 1.84` with `wasm32v1-none` target & `stellar-cli 30.0.1`
-- Node.js `>= 22.12`
+## How to run
 
-### 1. Run All Soroban Smart Contract Tests (Includes Real ML-DSA-65 Signing & Tamper Rejection)
+Requirements: Rust 1.84 or newer with the `wasm32v1-none` target, `stellar-cli 30.0.1`, Node.js 22.12 or newer.
+
 ```bash
-cargo test -- --nocapture
-```
-
-### 2. Run the 1-Command Live Stellar Testnet Verification Script
-```bash
+cargo test            # 12 tests across the 4 contracts
 npm install
-npm run demo:testnet
+npm run demo:testnet  # live Testnet calls, see below
+npm --prefix web install && npm --prefix web run dev
 ```
-This automatically funds fresh ephemeral Testnet accounts via Friendbot and executes live on-chain Dual-Oracle checks, CAP-84 `W...` invoice creation & auto-reconciliation, and Circle CCTP Domain 27 hook settlement against the deployed Stellar Testnet contracts.
 
-### 3. Run the Next.js Post-Quantum Treasury & Invoice Dashboard Locally
-```bash
-cd web && npm install && npm run dev
-```
-Open `http://localhost:3000` to derive deterministic `W...` invoice addresses, run live Testnet transactions from the browser Judge Sandbox, and test real NIST FIPS 204 ML-DSA-65 keygen, signing, and 1-bit tamper rejection directly in the browser.
+`npm run demo:testnet` creates two fresh Friendbot-funded accounts and sends real transactions for steps 1 to 3. Step 4 (the authorized relayer inflow) and steps 5 and 6 (ML-DSA-65 signing) need the project keys in `.testnet-deployer.json`, which is not in the repository. Without that file the script still runs: it checks that an unauthorized caller is rejected for step 4, prints the recorded hashes for steps 4 to 6, and reads the treasury state. The dashboard runs steps 1 to 3 live from the browser; its CCTP tab runs a simulation of the unauthorized-caller rejection.
 
----
+## Scope, trust boundaries and limitations
 
-## Honest Scope Disclosure
-- **EVM Sepolia → Stellar CCTP Bridge Leg:** Initiating the source-chain USDC burn on Base/Ethereum Sepolia requires a funded Sepolia EVM wallet and waiting for Circle Iris attestation. QuantumMux integrates the real Circle CCTP Domain 27 Testnet contract addresses and executes the real Stellar-side `record_cctp_inflow` hook on Testnet against `W...` muxed invoice addresses.
-- **Testnet Settlement Asset:** Live judge sandbox flows default to the native XLM Stellar Asset Contract (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) so any Friendbot-funded Testnet account can execute full end-to-end settlements immediately with zero trustline setup, while pricing is validated live against Reflector's `XLM/USD` and `USDC/USD` SEP-40 feeds.
+- **Classic keys at setup.** Deploying the contracts and calling `init` on each one is authorized by an ordinary Stellar account (`admin.require_auth()`, Ed25519). After `init`, releases and key rotations on `PqSmartAccount` are authorized only by ML-DSA-65 signatures. The admin account is not used again by `PqSmartAccount`, but it remains the admin of the router, the price guard and the secondary oracle.
+- **`high_value_threshold` is stored but not enforced.** It is saved in `TreasuryState` and never read by release logic.
+- **`__check_auth` is not demonstrated.** See item 2 above.
+- **Secondary oracle is self-deployed.** `SecondaryOracle` is this project's own SEP-40 contract. Its admin sets prices with `set_price`, and the demo sets them to the Reflector price plus a few basis points. It is not an independent third-party feed, so the two-feed check only catches disagreement with a feed the project controls. The guard's `max_staleness_secs` on this deployment was raised to 1,209,600 (14 days) so the public demo keeps passing while the secondary feed is not refreshed.
+- **Oracle check is optional per call.** The payer chooses `verify_oracle`. The browser sandbox passes `false`.
+- **CCTP is not integrated.** No Sepolia burn, no Circle Iris attestation, and no call to or from Circle's `CctpForwarder`. `record_cctp_inflow` trusts the configured relayer: it checks that the caller is `cfg.cctp_forwarder`, requires that caller's auth, and moves tokens from that caller to the treasury. The `attestation_hash` argument is written to an event and not verified.
+- **Settlement asset.** Testnet flows use the native XLM Stellar Asset Contract (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) so Friendbot-funded accounts can settle without trustlines. Invoices carry an asset symbol (`XLM` or `USDC`) that selects the oracle feed; it does not change the token transferred.
+- **Timestamps are ledger seconds.** Contracts use `env.ledger().timestamp()`. CAP-88 millisecond close times are not read by the contracts.
+- **Testnet only.** Nothing is deployed to mainnet.
 
----
+## License
+
+MIT. See `LICENSE`.
 
 ## Contributors
 
-- **Godrich Armah (Royale Alaka)** — [@RicheySon](https://github.com/RicheySon)
-- **dcablorh** — [@dcablorh](https://github.com/dcablorh)
-- **Richmond Andoh** — [@Richmond-Andoh](https://github.com/Richmond-Andoh)
+- **Godrich Armah (Royale Alaka)**: [@RicheySon](https://github.com/RicheySon)
+- **dcablorh**: [@dcablorh](https://github.com/dcablorh)
+- **Richmond Andoh**: [@Richmond-Andoh](https://github.com/Richmond-Andoh)

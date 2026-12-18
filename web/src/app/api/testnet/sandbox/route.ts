@@ -145,41 +145,41 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "cctp_inflow") {
+      // record_cctp_inflow only accepts the configured cctp_forwarder. The server holds no relayer key,
+      // so the sandbox runs a live simulation from a fresh account and reports whether the contract rejects it.
+      const cfg = deployments.contracts as Record<string, string>;
       const invoiceId = BigInt(20260000 + Math.floor(Math.random() * 899999 + 100000));
-      const dueTs = BigInt(Math.floor(Date.now() / 1000) + 86400);
-      const amountStroops = 15_000_000n;
       const muxedW = encodeMuxedContractW(c.muxedInvoiceRouter, invoiceId);
-      const muxedScVal = Address.fromString(muxedW).toScVal();
-
-      await invokeTx(ephemeral, c.muxedInvoiceRouter, "create_invoice", [
-        new Address(ephemeral.publicKey()).toScVal(),
-        nativeToScVal(invoiceId, { type: "u64" }),
-        nativeToScVal(`PO-CCTP-BASE-${invoiceId}`, { type: "string" }),
-        nativeToScVal("USDC", { type: "symbol" }),
-        nativeToScVal(amountStroops, { type: "i128" }),
-        nativeToScVal(dueTs, { type: "u64" }),
-        nativeToScVal(6, { type: "u32" }),
-      ]);
-
-      const attHash = crypto.createHash("sha256").update(`cctp-d27-${invoiceId}`).digest();
-      const cctpTx = await invokeTx(ephemeral, c.muxedInvoiceRouter, "record_cctp_inflow", [
-        new Address(ephemeral.publicKey()).toScVal(),
-        muxedScVal,
-        nativeToScVal(amountStroops, { type: "i128" }),
-        nativeToScVal(6, { type: "u32" }),
-        nativeToScVal(BigInt(Math.floor(Date.now() / 1000)), { type: "u64" }),
-        nativeToScVal(attHash, { type: "bytes" }),
-      ]);
-
+      const account = await server.getAccount(deployments.deployerPublic);
+      const simTx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+        .addOperation(
+          new Contract(c.muxedInvoiceRouter).call(
+            "record_cctp_inflow",
+            new Address(ephemeral.publicKey()).toScVal(),
+            Address.fromString(muxedW).toScVal(),
+            nativeToScVal(15_000_000n, { type: "i128" }),
+            nativeToScVal(6, { type: "u32" }),
+            nativeToScVal(BigInt(Math.floor(Date.now() / 1000)), { type: "u64" }),
+            nativeToScVal(crypto.createHash("sha256").update(String(invoiceId)).digest(), { type: "bytes" })
+          )
+        )
+        .setTimeout(30)
+        .build();
+      const sim = await server.simulateTransaction(simTx);
+      const simError = rpc.Api.isSimulationError(sim) ? String(sim.error) : null;
+      const rejected = !!simError && (simError.includes("#11") || simError.includes("UnauthorizedRelayer"));
       return NextResponse.json(
         toSafeJson({
           ok: true,
           action,
-          invoiceId: invoiceId.toString(),
-          muxedW,
-          sourceDomain: 6,
-          destDomain: 27,
-          cctpTx,
+          mode: "simulation",
+          caller: ephemeral.publicKey(),
+          configuredRelayer: cfg.configuredCctpRelayer,
+          unauthorizedCallerRejected: rejected,
+          contractError: simError ? simError.slice(0, 300) : null,
+          recordedAuthorizedInflowTx: deployments.verifiedTransactions.cctpDomain27Inflow,
+          note:
+            "No state changed. record_cctp_inflow rejects any caller other than the configured cctp_forwarder (UnauthorizedRelayer #11). The configured relayer on this deployment is a project-run stand-in account, not Circle's CctpForwarder.",
         })
       );
     }
