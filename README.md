@@ -102,3 +102,11 @@ Open `http://localhost:3000` to derive deterministic `W...` invoice addresses, r
 ## Honest Scope Disclosure
 - **EVM Sepolia → Stellar CCTP Bridge Leg:** Initiating the source-chain USDC burn on Base/Ethereum Sepolia requires a funded Sepolia EVM wallet and waiting for Circle Iris attestation. QuantumMux integrates the real Circle CCTP Domain 27 Testnet contract addresses and executes the real Stellar-side `record_cctp_inflow` hook on Testnet against `W...` muxed invoice addresses.
 - **Testnet Settlement Asset:** Live judge sandbox flows default to the native XLM Stellar Asset Contract (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`) so any Friendbot-funded Testnet account can execute full end-to-end settlements immediately with zero trustline setup, while pricing is validated live against Reflector's `XLM/USD` and `USDC/USD` SEP-40 feeds.
+
+---
+
+## Contributors
+
+- **Godrich Armah (Royale Alaka)** — [@RicheySon](https://github.com/RicheySon)
+- **dcablorh** — [@dcablorh](https://github.com/dcablorh)
+- **Richmond Andoh** — [@Richmond-Andoh](https://github.com/Richmond-Andoh)
