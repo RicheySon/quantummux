@@ -79,7 +79,17 @@ export async function GET() {
       toSafeJson({
         ok: true,
         fetchedAt: new Date().toISOString(),
-        latestLedger,
+        latestLedger: latestLedger
+          ? {
+              id: latestLedger.id,
+              sequence: latestLedger.sequence,
+              protocolVersion: latestLedger.protocolVersion,
+              closeTime: (latestLedger as unknown as Record<string, unknown>).closeTime ?? null,
+              closeTimeMs:
+                ((latestLedger as unknown as Record<string, Record<string, Record<string, Record<string, Record<string, unknown>>>>> )
+                  ?.headerXdr?.scp_value?.ext?.signed_ms?.close_time_ms) ?? null,
+            }
+          : null,
         pqState: pqSummary,
         routerStats,
         oracleConfig: oracleCfg,

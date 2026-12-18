@@ -4,7 +4,7 @@
 
 QuantumMux is a **2026-native B2B merchant/client invoice receivables router and post-quantum corporate smart treasury** on Stellar Soroban. It fuses **Protocol 30 ("Bell") CAP-87 native ML-DSA-65 post-quantum signature verification**, **CAP-84 `W...` Muxed Contract Addresses**, a **Dual SEP-40 Oracle Price Guard** (Reflector Testnet + secondary feed), and **Circle CCTP Domain 27** cross-chain USDC settlement into a single, verifiable institutional workflow.
 
-> **Live Dashboard:** *(Deployed on Vercel — see live URL below)*  
+> **Live Dashboard:** [https://quantummux-pi.vercel.app](https://quantummux-pi.vercel.app)  
 > **Network:** Stellar Testnet (`Protocol 30 "Bell"`, `soroban-sdk = 30.0.0`, `@stellar/stellar-sdk = 17.5.0`, `stellar-cli = 30.0.1`)
 
 ---
