@@ -318,9 +318,10 @@ impl MuxedInvoiceRouter {
         Ok(invoice)
     }
 
-    /// Auto-reconcile an incoming B2B payment sent to a CAP-84 W... Muxed Contract Address.
-    /// Extracts the 64-bit invoice ID directly from the MuxedAddress, optionally validates
-    /// dual-oracle price freshness & spread, and sweeps funds straight into the PqSmartAccount treasury.
+    /// Settle an invoice by passing its CAP-84 W... muxed address as a call argument.
+    /// Reads the 64-bit invoice ID from the MuxedAddress, optionally runs the two-feed
+    /// price freshness and spread check (when verify_oracle is true), and transfers the
+    /// payer's tokens to the configured treasury_account.
     pub fn settle_muxed_invoice(
         env: Env,
         payer: Address,
@@ -426,8 +427,10 @@ impl MuxedInvoiceRouter {
         })
     }
 
-    /// Reconcile a cross-chain Circle CCTP Domain 27 USDC inflow forwarded to a W... invoice address.
-    /// Strictly restricted to the configured cctp_forwarder with (source_domain, cctp_nonce) replay protection.
+    /// CCTP-style inflow hook: lets the configured cctp_forwarder mark a W... invoice paid and
+    /// move its own tokens to the treasury. Restricted to cfg.cctp_forwarder, with
+    /// (source_domain, cctp_nonce) replay protection. Does not verify Circle Iris attestations;
+    /// attestation_hash is only written to an event. No Circle CCTP contract is called.
     pub fn record_cctp_inflow(
         env: Env,
         relayer: Address,

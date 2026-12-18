@@ -245,7 +245,7 @@ export default function QuantumMuxDashboard() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Post-Quantum B2B Treasury &amp; Cross-Chain Muxed Invoice Router
+                ML-DSA-65 B2B Treasury &amp; W&hellip; Muxed Invoice Router (Testnet)
               </p>
             </div>
           </div>
@@ -367,7 +367,7 @@ export default function QuantumMuxDashboard() {
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
             <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>CCTP Domain 27 Inflows</span>
+              <span>CCTP-Style Relayer Inflows</span>
               <Globe className="h-4 w-4 text-amber-400" />
             </div>
             <div className="mt-2 text-2xl font-bold text-white">
@@ -503,7 +503,7 @@ export default function QuantumMuxDashboard() {
             <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-5 lg:col-span-7">
               <div className="mb-4 flex items-center justify-between">
                 <h3 className="text-base font-semibold text-white">Live On-Chain Invoices (Testnet)</h3>
-                <span className="text-xs text-slate-400">Auto-reconciled via MuxedAddress::id()</span>
+                <span className="text-xs text-slate-400">Invoice ID read from MuxedAddress::id()</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -566,9 +566,9 @@ export default function QuantumMuxDashboard() {
             <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 lg:col-span-5">
               <h3 className="text-base font-semibold text-white">On-Chain PqSmartAccount State</h3>
               <p className="text-xs text-slate-400">
-                Corporate treasury secured natively by Protocol 30{" "}
+                Treasury payouts are authorized by Protocol 30{" "}
                 <span className="mono text-violet-300">env.crypto().ml_dsa_65_verify()</span> (NIST FIPS 204
-                Category 3). Releases and key
+                Category 3) signatures. Releases and key
                 rotations are authorized only by an ML-DSA-65 signature. Contract deployment and{" "}
                 <span className="mono">init</span> use an ordinary Stellar account (Ed25519) once.
               </p>
@@ -697,8 +697,10 @@ export default function QuantumMuxDashboard() {
               <p className="text-xs text-slate-400">
                 <span className="mono text-emerald-300">OraclePriceGuard</span> queries live Reflector Testnet and a
                 self-deployed, admin-maintained SEP-40 <span className="mono">SecondaryOracle</span>, enforces freshness (&le;{status?.oracleConfig?.max_staleness_secs ?? "7200"}s) and
-                maximum spread (&le;{status?.oracleConfig?.max_spread_bps ?? 150} bps), and halts settlement if
-                manipulated or stale.
+                maximum spread (&le;{status?.oracleConfig?.max_spread_bps ?? 150} bps). A stale,
+                future-dated or diverging pair of prices fails the check. Settlement only runs this check when the
+                caller passes <span className="mono">verify_oracle = true</span>; the browser invoice flow passes{" "}
+                <span className="mono">false</span>.
               </p>
 
               <div className="grid grid-cols-3 gap-3">

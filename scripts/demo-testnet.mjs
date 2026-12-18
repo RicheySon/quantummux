@@ -4,7 +4,7 @@
  * Runs real Protocol 30 ("Bell") transactions on Stellar Testnet:
  *   1. Dual-Oracle SEP-40 Price Guard check (live Reflector Testnet + SecondaryOracle)
  *   2. B2B Invoice creation + deterministic CAP-84 W... Muxed Contract Address derivation
- *   3. Live Testnet payment & auto-reconciliation via W... Muxed Contract Address (with on-chain Oracle check)
+ *   3. Live Testnet settle_muxed_invoice call passing the W... muxed address (with on-chain oracle check)
  *   4. CCTP-style W... inflow recorded by the configured cctp_forwarder (+ unauthorized caller and nonce replay rejection checks)
  *   5. CAP-87 native ML-DSA-65 signature verification on-chain (3309-byte FIPS 204 sig) [needs local PQ key]
  *   6. CAP-87 ML-DSA-65 treasury disbursement signed over the on-chain QMUX_RELEASE_V2 payload [needs local PQ key]
@@ -190,7 +190,7 @@ async function main() {
   console.log("  ✅ Invoice Created! CAP-84 W... Deposit Address:", muxedW);
   console.log("     Tx:", createTx.explorer);
 
-  // 3. Pay & Auto-Reconcile via CAP-84 W... Muxed Contract Address + On-Chain Dual-Oracle Check
+  // 3. settle_muxed_invoice with the CAP-84 W... muxed address + on-chain two-feed oracle check
   console.log("\n[3/6] Settling invoice by passing its W... muxed address to settle_muxed_invoice...");
   const settleTx = await invokeContract(clientKp, muxedInvoiceRouter, "settle_muxed_invoice", [
     new Address(clientKp.publicKey()).toScVal(),

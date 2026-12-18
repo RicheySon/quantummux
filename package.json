@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "QuantumMux — Post-Quantum B2B Treasury & Cross-Chain Invoice Router on Stellar Protocol 30 (Bell)",
+  "description": "QuantumMux - B2B invoice router with an ML-DSA-65 treasury on Stellar Protocol 30 (Bell), Testnet prototype",
   "scripts": {
     "test:contracts": "cargo test -- --nocapture",
     "build:contracts": "stellar contract build",
