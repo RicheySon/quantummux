@@ -1,0 +1,10 @@
+node_modules/
+target/
+web/.next/
+web/node_modules/
+web/out/
+.env
+.env.local
+.testnet-deployer.json
+*.log
+.DS_Store

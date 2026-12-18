@@ -1,0 +1,19 @@
+{
+  "name": "quantummux",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "QuantumMux — Post-Quantum B2B Treasury & Cross-Chain Invoice Router on Stellar Protocol 30 (Bell)",
+  "scripts": {
+    "test:contracts": "cargo test -- --nocapture",
+    "build:contracts": "stellar contract build",
+    "deploy:testnet": "node scripts/deploy-testnet.mjs",
+    "demo:testnet": "node scripts/demo-testnet.mjs",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}
