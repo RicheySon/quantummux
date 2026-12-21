@@ -56,7 +56,7 @@ export function InvoiceStack() {
               <span className="rate-check">
                 <Check />
               </span>
-              Price guard <strong>{guard?.paused ? "paused" : "armed"}</strong>
+              Price guard <strong>{guard ? (guard.paused ? "Paused" : "Active") : "—"}</strong>
             </span>
           </div>
         </div>
@@ -90,13 +90,13 @@ export function InvoiceStack() {
             <span className="rate-check">
               <Check />
             </span>
-            Proofs verified <strong>{pq?.verificationCount ?? "0"}</strong>
+            Proofs verified <strong>{pq?.verificationCount ?? "—"}</strong>
           </span>
           <span className="rate-row">
             <span className="rate-check">
               <Check />
             </span>
-            Price guard <strong>{guard?.paused ? "paused" : "armed"}</strong>
+            Price guard <strong>{guard ? (guard.paused ? "Paused" : "Active") : "—"}</strong>
           </span>
         </div>
       </div>

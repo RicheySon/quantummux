@@ -25,16 +25,15 @@ export default function OverviewPage() {
               settled on-chain.
             </h1>
             <p className="hero-sub">
-              Every invoice gets its own Stellar address. Payment settles into a treasury that
-              checks ML-DSA-65 signatures before money moves.
+              Design a branded PDF or follow a Stellar invoice from its address to settlement.
             </p>
             <div className="hero-actions">
-              <Link href="/invoices" className="btn btn-primary btn-lg">
-                Create an invoice
+              <Link href="/invoices/designer" className="btn btn-primary btn-lg">
+                Design an invoice
                 <ArrowRight aria-hidden="true" />
               </Link>
-              <Link href="/treasury" className="btn btn-outline btn-lg">
-                See the treasury
+              <Link href="/invoices" className="btn btn-outline btn-lg">
+                View invoices
               </Link>
             </div>
             <div className="hero-rates">
