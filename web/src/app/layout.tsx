@@ -1,17 +1,43 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
+import { OctuolProvider } from "@/components/octuol/Provider";
+import { SiteHeader } from "@/components/octuol/SiteHeader";
+import { SiteFooter } from "@/components/octuol/SiteFooter";
+import { ToastHost } from "@/components/octuol/ToastHost";
+
+const outfit = localFont({
+  src: "./fonts/outfit-latin.woff2",
+  variable: "--font-outfit",
+  weight: "400 700",
+  display: "swap",
+});
+
+const caveat = localFont({
+  src: "./fonts/caveat-latin.woff2",
+  variable: "--font-caveat",
+  weight: "500 700",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "QuantumMux — Post-Quantum B2B Treasury & Muxed Invoice Router on Stellar",
+  title: "Octuol — Business invoices, settled on-chain",
   description:
-    "Protocol 30 (Bell) CAP-87 ML-DSA-65 Post-Quantum Smart Treasury, CAP-84 W... Single-Contract B2B Invoice Router, Dual SEP-40 Oracle Guard, and a CCTP-style inflow hook on Stellar Testnet.",
+    "Octuol gives every B2B invoice its own Stellar address and settles it into a treasury that checks ML-DSA-65 signatures on-chain. Live on Stellar Testnet.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
-        {children}
+    <html lang="en" className={`${outfit.variable} ${caveat.variable}`}>
+      <body>
+        <OctuolProvider>
+          <div className="shell">
+            <SiteHeader />
+            {children}
+            <SiteFooter />
+            <ToastHost />
+          </div>
+        </OctuolProvider>
       </body>
     </html>
   );

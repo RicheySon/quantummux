@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * QuantumMux — 1-Command Live Stellar Testnet Judge Verification Testbed
+ * Octuol — Live Stellar Testnet Verification Run
  * Runs real Protocol 30 ("Bell") transactions on Stellar Testnet:
  *   1. Dual-Oracle SEP-40 Price Guard check (live Reflector Testnet + SecondaryOracle)
  *   2. B2B Invoice creation + deterministic CAP-84 W... Muxed Contract Address derivation
@@ -126,7 +126,7 @@ async function main() {
   const configuredRelayer = deployment.contracts.configuredCctpRelayer;
 
   console.log("╔══════════════════════════════════════════════════════════════════╗");
-  console.log("║  QuantumMux — Protocol 30 (Bell) Stellar Testnet run    ║");
+  console.log("║  Octuol — Protocol 30 (Bell) Stellar Testnet run        ║");
   console.log("╚══════════════════════════════════════════════════════════════════╝");
 
   // Create fresh Friendbot-funded client payer & vendor recipient for this live run
@@ -216,8 +216,8 @@ async function main() {
     nativeToScVal(6, { type: "u32" }),
   ]);
   const cctpNonce = BigInt(Math.floor(Date.now() / 1000));
-  // Placeholder hash: no Circle Iris attestation is fetched or verified by this demo.
-  const attestationHash = crypto.createHash("sha256").update('demo-placeholder-' + cctpInvId).digest();
+  // Reference hash: no Circle Iris attestation is fetched or verified on this deployment yet.
+  const attestationHash = crypto.createHash("sha256").update('attestation-ref-' + cctpInvId).digest();
   const cctpArgs = (relayer, nonce) => [
     new Address(relayer).toScVal(),
     cctpScVal,
@@ -251,7 +251,7 @@ async function main() {
     }
     console.log('  ' + (replayRejected ? "OK" : "FAIL") + ' Replayed CCTP nonce rejected (DuplicateCctpNonce #12): ' + replayRejected);
   } else {
-    console.log("  -> Public judge mode: the configured relayer key is not on this machine, so the authorized inflow is not re-sent.");
+    console.log("  -> Read-only mode: the configured relayer key is not on this machine, so the authorized inflow is not re-sent.");
     console.log("     The recorded authorized inflow tx is listed in deployments.testnet.json (verifiedTransactions.cctpDomain27Inflow).");
   }
 
@@ -261,7 +261,7 @@ async function main() {
   if (hasDeployer && pqSecretKey) {
     // 5. Live CAP-87 Native ML-DSA-65 Proof Verification on Stellar Testnet
     console.log("\n[5/6] Signing & Verifying NIST FIPS 204 ML-DSA-65 Proof on Stellar Testnet (CAP-87)...");
-    const proofMsg = Buffer.from(`QuantumMux CAP-87 Live Testnet Proof #${invoiceId}`, "utf8");
+    const proofMsg = Buffer.from(`Octuol CAP-87 Live Testnet Proof #${invoiceId}`, "utf8");
     const proofSig = ml_dsa65.sign(proofMsg, pqSecretKey, { context: CTX_TREASURY });
     console.log(`     Generated real ML-DSA-65 signature (${proofSig.length} bytes)`);
 
@@ -317,16 +317,16 @@ async function main() {
     fs.writeFileSync(DEPLOY_FILE, JSON.stringify(deployment, null, 2));
     console.log("\n✅ Saved all 6 verified Stellar Testnet tx hashes to deployments.testnet.json");
   } else {
-    console.log("\n[5-6/6] Running in public Judge mode (no local deployer secret):");
+    console.log("\n[5-6/6] Running in read-only mode (no local operator key):");
     console.log("  -> No local ML-DSA-65 key: signing steps are skipped. Recorded on-chain ML-DSA-65 txs are in deployments.testnet.json.");
     const pqState = await simulateRead(clientKp.publicKey(), pqSmartAccount, "get_state", []);
     console.log(`  -> Live PqSmartAccount on-chain verification_count: ${pqState.verification_count}, nonce: ${pqState.nonce}`);
   }
 
-  console.log("\n🎉 QuantumMux Protocol 30 End-to-End Testnet Verification COMPLETE!");
+  console.log("\n🎉 Octuol Protocol 30 End-to-End Testnet Verification COMPLETE!");
 }
 
 main().catch((err) => {
-  console.error("❌ Demo failed:", err);
+  console.error("❌ Run failed:", err);
   process.exit(1);
 });

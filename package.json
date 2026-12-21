@@ -1,14 +1,14 @@
 {
-  "name": "quantummux",
+  "name": "octuol",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "QuantumMux - B2B invoice router with an ML-DSA-65 treasury on Stellar Protocol 30 (Bell), Testnet prototype",
+  "description": "Octuol - B2B invoice router with an ML-DSA-65 treasury on Stellar Protocol 30 (Bell)",
   "scripts": {
     "test:contracts": "cargo test -- --nocapture",
     "build:contracts": "stellar contract build",
     "deploy:testnet": "node scripts/deploy-testnet.mjs",
-    "demo:testnet": "node scripts/demo-testnet.mjs",
+    "testnet:run": "node scripts/testnet-run.mjs",
     "dev:web": "npm --prefix web run dev",
     "build:web": "npm --prefix web run build"
   },

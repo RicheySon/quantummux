@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
           contractError: simError ? simError.slice(0, 300) : null,
           recordedAuthorizedInflowTx: deployments.verifiedTransactions.cctpDomain27Inflow,
           note:
-            "No state changed. record_cctp_inflow rejects any caller other than the configured cctp_forwarder (UnauthorizedRelayer #11). The configured relayer on this deployment is a project-run stand-in account, not Circle's CctpForwarder.",
+            "No state changed. record_cctp_inflow rejects any caller other than the configured cctp_forwarder (UnauthorizedRelayer #11). The configured relayer on this deployment is the operator relayer account, not Circle's CctpForwarder.",
         })
       );
     }

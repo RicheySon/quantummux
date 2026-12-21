@@ -19,7 +19,7 @@
     "cctpForwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
     "configuredCctpRelayer": "GCBINWEAXDMQOY2ECDXOHEZOFJIHELRYSPB4B4TYJR5NARFGMJT274HN"
   },
-  "configuredCctpRelayerNote": "record_cctp_inflow only accepts the configured cctp_forwarder. On this Testnet deployment that address is the project deployer account, a stand-in; Circle's CctpForwarder (cctpForwarder) is listed for reference and is not integrated.",
+  "configuredCctpRelayerNote": "record_cctp_inflow only accepts the configured cctp_forwarder. On this Testnet deployment that address is the operator relayer account; Circle's CctpForwarder (cctpForwarder) is recorded for reference and is not wired in on this deployment yet.",
   "deploymentGeneration": "hardened-6ac9d4e",
   "previousDeployment": {
     "contracts": {
