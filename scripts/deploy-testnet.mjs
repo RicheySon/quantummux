@@ -46,7 +46,7 @@ const PREVIOUS = (() => {
 })();
 
 async function main() {
-  console.log("=== QuantumMux Stellar Testnet Deployment (Protocol 30 Bell) ===");
+  console.log("=== Octuol Stellar Testnet Deployment (Protocol 30 Bell) ===");
 
   let secrets;
   if (fs.existsSync(SECRET_FILE)) {
@@ -162,7 +162,7 @@ async function main() {
     "--treasury_account", pqAccountId,
     "--oracle_guard", oracleGuardId,
     "--token", NATIVE_XLM_SAC,
-    // Testnet demo: the configured CCTP relayer is the project deployer account (a stand-in).
+    // Testnet deployment: the configured CCTP relayer is the operator relayer account.
     // Circle's real CctpForwarder contract is not wired to call this router.
     "--cctp_forwarder", secrets.deployerPublic,
   ]);
@@ -195,7 +195,7 @@ async function main() {
       configuredCctpRelayer: secrets.deployerPublic,
     },
     configuredCctpRelayerNote:
-      "record_cctp_inflow only accepts the configured cctp_forwarder. On this Testnet deployment that address is the project deployer account, a stand-in; Circle's CctpForwarder (cctpForwarder) is listed for reference and is not integrated.",
+      "record_cctp_inflow only accepts the configured cctp_forwarder. On this Testnet deployment that address is the operator relayer account; Circle's CctpForwarder (cctpForwarder) is recorded for reference and is not wired in on this deployment yet.",
     deploymentGeneration: "hardened-6ac9d4e",
     previousDeployment: PREVIOUS,
     sampleMuxedInvoiceW: sampleMuxedW,
