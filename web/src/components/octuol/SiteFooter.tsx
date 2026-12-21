@@ -5,6 +5,7 @@ import { BrandMark } from "./Brand";
 
 const PRODUCT_LINKS = [
   { href: "/invoices", label: "Invoices" },
+  { href: "/invoices/designer", label: "Invoice designer" },
   { href: "/treasury", label: "Treasury" },
   { href: "/price-guard", label: "Price guard" },
   { href: "/inflow", label: "Inflow & contracts" },
@@ -17,14 +18,13 @@ export function SiteFooter() {
       <div className="cta-wrap">
         <section className="cta-band">
           <span className="eyebrow">Start settling</span>
-          <h2>Give your next invoice its own address.</h2>
+          <h2>Make an invoice worth opening.</h2>
           <p>
-            Create an invoice on Stellar Testnet and watch it settle into a treasury guarded by
-            ML-DSA-65 signatures.
+            Design a polished invoice, or explore how an invoice settles on Stellar Testnet.
           </p>
           <div className="cta-actions">
-            <Link href="/invoices" className="btn btn-primary btn-lg">
-              Create an invoice
+            <Link href="/invoices/designer" className="btn btn-primary btn-lg">
+              Design an invoice
               <ArrowRight aria-hidden="true" />
             </Link>
             <Link href="/treasury" className="btn btn-outline btn-lg">
@@ -101,7 +101,7 @@ export function SiteFooter() {
       </div>
 
       <div className="foot-bottom">
-        <span>© 2026 Octuol. All rights reserved.</span>
+        <span>© {new Date().getFullYear()} Octuol. Built for thoughtful money movement.</span>
         <span>Runs on Stellar Testnet with test assets.</span>
       </div>
     </footer>

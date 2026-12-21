@@ -137,13 +137,18 @@ export default function OverviewPage() {
             </span>
             <h3>A price guard on every check</h3>
             <p>
-              Two SEP-40 feeds are compared for freshness and spread, so a stale or diverging price
-              stops the call instead of settling on it.
+              When enabled, the guard compares two SEP-40 feeds for freshness and spread. The secondary feed is operator-run, and the browser sandbox does not enable this check.
             </p>
             <span className="go">
               Open price guard <ArrowRight />
             </span>
           </Link>
+        </section>
+
+        <section className="trust-section" aria-labelledby="trust-title">
+          <div className="trust-copy"><span className="eyebrow">Thoughtful by design</span><h2 id="trust-title">A clearer view of where your money goes.</h2><p>From an invoice’s unique address to the treasury’s release checks, explore the pieces behind each testnet transaction.</p><Link href="/treasury" className="btn btn-primary">Explore treasury <ArrowRight aria-hidden="true" /></Link></div>
+          <div className="trust-visual" aria-hidden="true"><div className="trust-orbit trust-orbit-one"/><div className="trust-orbit trust-orbit-two"/><div className="trust-core">✳</div><span className="trust-card trust-card-one">INVOICE ADDRESS<strong>One ID, one address</strong></span><span className="trust-card trust-card-two">TREASURY RELEASE<strong>ML-DSA-65 verified</strong></span></div>
+          <div className="trust-details"><div><strong>Made for clear records</strong><p>Each invoice is identified by an ID encoded in its muxed address.</p></div><div><strong>Signature-checked releases</strong><p>Treasury release calls verify an ML-DSA-65 signature on-chain.</p></div><div><strong>Built for visibility</strong><p>Follow invoice activity and explore the checks behind each transaction.</p></div></div>
         </section>
 
         <section id="flow" className="band fade-up d3">
