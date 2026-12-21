@@ -30,7 +30,7 @@ export function SiteHeader() {
               key={item.href}
               href={item.href}
               className="nav-pill"
-              aria-current={pathname === item.href ? "page" : undefined}
+              aria-current={pathname === item.href ? "page" : pathname.startsWith(item.href + "/") ? "location" : undefined}
             >
               {item.label}
             </Link>
@@ -56,9 +56,9 @@ export function SiteHeader() {
           >
             <RefreshCw size={16} className={loading ? "spin" : ""} />
           </button>
-          <Link href="/invoices" className="btn btn-primary head-cta">
+          <Link href="/invoices/designer" className="btn btn-primary head-cta">
             <Plus aria-hidden="true" />
-            New invoice
+            Design an invoice
           </Link>
         </div>
       </header>

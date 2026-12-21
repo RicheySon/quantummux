@@ -92,7 +92,8 @@ export function SiteFooter() {
               Source on GitHub
             </a>
             <Link href="/inflow">Audit trail</Link>
-            <a href="/brand/octuol-mark.svg" download>Download Octuol mark</a>
+            <a href="/brand/octuol-mark.svg" download>Download dark logo</a>
+            <a href="/brand/octuol-mark-light.svg" download>Download light logo</a>
             <span>ML-DSA-65 · FIPS 204</span>
           </div>
         </div>
