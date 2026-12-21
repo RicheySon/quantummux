@@ -1,5 +1,8 @@
 "use client";
 
+import { Route } from "lucide-react";
+import Link from "next/link";
+
 import { ArrowRight, ExternalLink, Globe, Terminal } from "lucide-react";
 import deployments from "@/lib/deployments.json";
 import { useOctuol } from "@/components/octuol/Provider";
@@ -36,21 +39,23 @@ export default function InflowPage() {
   return (
     <main className="main">
       <div className="container">
-        <div className="page-head">
-          <div>
-            <span className="eyebrow">Cross-chain &amp; audit</span>
+        <header className="page-head product-head product-inflow">
+          <div className="product-intro">
             <h1>Inflow &amp; contracts</h1>
-            <p>
-              Cross-chain invoice inflows come through one configured relayer, and every contract
-              and transaction behind this deployment is listed here for review.
-            </p>
+            <p>Follow the relayer flow and explore the contracts and transactions behind it.</p>
+            <div className="product-actions">
+              <a href="#inflow-details" className="btn btn-primary">View relayer flow</a>
+            </div>
           </div>
-        </div>
+          <div className="product-emblem" aria-hidden="true">
+            <Route strokeWidth={1.4} />
+          </div>
+        </header>
 
         <ResultBanner />
 
         <div className="grid grid-12" style={{ marginTop: 20 }}>
-          <section className="card span-7 stack fade-up">
+          <section id="inflow-details" className="card span-7 stack fade-up">
             <div>
               <h2 className="card-title">CCTP-style inflow</h2>
               <p className="card-copy-sm" style={{ marginTop: 8 }}>
@@ -131,9 +136,6 @@ export default function InflowPage() {
                 </span>
                 <h2 className="card-title-sm">Deployment audit trail</h2>
               </div>
-              <span className="tag">
-                <span className="mono">npm run testnet:run</span>
-              </span>
             </div>
 
             <div className="grid grid-12">

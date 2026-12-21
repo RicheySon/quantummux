@@ -1,5 +1,8 @@
 "use client";
 
+import { Fingerprint } from "lucide-react";
+import Link from "next/link";
+
 import { useState } from "react";
 import { Cpu, ExternalLink } from "lucide-react";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
@@ -58,21 +61,23 @@ export default function TreasuryPage() {
   return (
     <main className="main">
       <div className="container">
-        <div className="page-head">
-          <div>
-            <span className="eyebrow">Post-quantum security</span>
+        <header className="page-head product-head product-treasury">
+          <div className="product-intro">
             <h1>Treasury</h1>
-            <p>
-              Payouts are authorized by ML-DSA-65 signatures the contract verifies on-chain, and the
-              signing key can be rotated the same way.
-            </p>
+            <p>See the treasury account, review recorded releases, and try signature verification in your browser.</p>
+            <div className="product-actions">
+              <a href="#treasury-account" className="btn btn-primary">View account</a>
+            </div>
           </div>
-        </div>
+          <div className="product-emblem" aria-hidden="true">
+            <Fingerprint strokeWidth={1.4} />
+          </div>
+        </header>
 
         <ResultBanner />
 
         <div className="grid grid-12" style={{ marginTop: 20 }}>
-          <section className="card span-5 stack fade-up">
+          <section id="treasury-account" className="card span-5 stack fade-up">
             <div>
               <h2 className="card-title">Account state</h2>
               <p className="card-copy-sm" style={{ marginTop: 8 }}>

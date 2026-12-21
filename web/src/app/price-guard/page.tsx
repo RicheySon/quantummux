@@ -1,5 +1,8 @@
 "use client";
 
+import { ChartNoAxesCombined } from "lucide-react";
+import Link from "next/link";
+
 import { Activity, Check } from "lucide-react";
 import deployments from "@/lib/deployments.json";
 import { useOctuol } from "@/components/octuol/Provider";
@@ -19,21 +22,23 @@ export default function PriceGuardPage() {
   return (
     <main className="main">
       <div className="container">
-        <div className="page-head">
-          <div>
-            <span className="eyebrow">Circuit breaker</span>
+        <header className="page-head product-head product-price-guard">
+          <div className="product-intro">
             <h1>Price guard</h1>
-            <p>
-              Two SEP-40 feeds are compared before a settlement is allowed through: both must be
-              fresh, and they must agree within the spread limit.
-            </p>
+            <p>See the price feeds, review the guard’s rules, and run a comparison.</p>
+            <div className="product-actions">
+              <a href="#price-feeds" className="btn btn-primary">View price feeds</a>
+            </div>
           </div>
-        </div>
+          <div className="product-emblem" aria-hidden="true">
+            <ChartNoAxesCombined strokeWidth={1.4} />
+          </div>
+        </header>
 
         <ResultBanner />
 
         <div className="grid grid-12" style={{ marginTop: 20 }}>
-          <section className="card span-6 stack fade-up">
+          <section id="price-feeds" className="card span-6 stack fade-up">
             <div>
               <h2 className="card-title">Live feeds</h2>
               <p className="card-copy-sm" style={{ marginTop: 8 }}>

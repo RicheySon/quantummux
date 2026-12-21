@@ -1,7 +1,9 @@
 "use client";
 
+import { ReceiptText } from "lucide-react";
+
 import { useState } from "react";
-import { Check, Copy, Play, ArrowRight } from "lucide-react";
+import { Check, Copy, Play } from "lucide-react";
 import Link from "next/link";
 import deployments from "@/lib/deployments.json";
 import { useOctuol } from "@/components/octuol/Provider";
@@ -28,26 +30,24 @@ export default function InvoicesPage() {
   return (
     <main className="main">
       <div className="container">
-        <div className="page-head">
-          <div>
-            <span className="eyebrow">Receivables</span>
+        <header className="page-head product-head product-invoices">
+          <div className="product-intro">
             <h1>Invoices</h1>
-            <p>
-              Create an invoice, share its W… address, and watch it settle straight into the
-              treasury.
-            </p>
+            <p>Create and track invoices on Stellar. Design a PDF separately with your own branding.</p>
+            <div className="product-actions">
+              <Link href="/invoices/designer" className="btn btn-primary">Design a PDF</Link>
+              <a href="#invoice-form" className="btn btn-outline">Create a testnet invoice</a>
+            </div>
           </div>
-          <Link href="/invoices/designer" className="btn btn-outline">Design an invoice <ArrowRight aria-hidden="true" /></Link>
-          <Link href="/treasury" className="btn btn-outline">
-            Treasury
-            <ArrowRight aria-hidden="true" />
-          </Link>
-        </div>
+          <div className="product-emblem" aria-hidden="true">
+            <ReceiptText strokeWidth={1.4} />
+          </div>
+        </header>
 
         <ResultBanner />
 
         <div className="grid grid-12" style={{ marginTop: 20 }}>
-          <section className="card span-5 stack fade-up">
+          <section id="invoice-form" className="card span-5 stack fade-up">
             <div>
               <h2 className="card-title">Create an invoice</h2>
               <p className="card-copy-sm" style={{ marginTop: 8 }}>
@@ -180,7 +180,7 @@ export default function InvoicesPage() {
                   {invoices.length === 0 && status && (
                     <tr>
                       <td colSpan={5} className="empty-cell">
-                        No invoices on this deployment yet. Create the first one on the left.
+                        No invoices yet. Create a testnet invoice to see it here.
                       </td>
                     </tr>
                   )}
