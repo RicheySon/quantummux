@@ -1,11 +1,11 @@
-# AGENTS.md: running and checking QuantumMux
+# AGENTS.md: running and checking Octuol
 
 ## Commands
 
 ```bash
 cargo test                                  # 12 contract tests
 stellar contract build                      # wasm32v1-none release builds
-npm install && npm run demo:testnet         # live Testnet run (see README "How to run")
+npm install && npm run testnet:run          # live Testnet run (see README "How to run")
 npm --prefix web install && npm --prefix web run build
 ```
 
@@ -18,7 +18,7 @@ CI (`.github/workflows/ci.yml`) runs `cargo test` and `npm --prefix web run buil
 - `contracts/oracle-price-guard/`: compares two SEP-40 feeds (live Reflector and the self-deployed `SecondaryOracle`).
 - `contracts/secondary-oracle/`: SEP-40 feed whose admin sets prices.
 - `scripts/deploy-testnet.mjs`: deploys and initializes all four contracts (needs the local key file).
-- `scripts/demo-testnet.mjs`: Testnet run described in the README.
+- `scripts/testnet-run.mjs`: Testnet run described in the README.
 - `web/`: Next.js dashboard and Testnet API routes.
 - `deployments.testnet.json`: current contract IDs and transaction hashes, plus the superseded first deployment.
 
