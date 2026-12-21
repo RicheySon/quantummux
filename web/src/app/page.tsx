@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandMark } from "@/components/octuol/Brand";
+
 import Link from "next/link";
 import { ArrowRight, Check, Copy, Lock, Activity } from "lucide-react";
 import { useOctuol } from "@/components/octuol/Provider";
@@ -147,7 +149,7 @@ export default function OverviewPage() {
 
         <section className="trust-section" aria-labelledby="trust-title">
           <div className="trust-copy"><span className="eyebrow">Thoughtful by design</span><h2 id="trust-title">A clearer view of where your money goes.</h2><p>From an invoice’s unique address to the treasury’s release checks, explore the pieces behind each testnet transaction.</p><Link href="/treasury" className="btn btn-primary">Explore treasury <ArrowRight aria-hidden="true" /></Link></div>
-          <div className="trust-visual" aria-hidden="true"><div className="trust-orbit trust-orbit-one"/><div className="trust-orbit trust-orbit-two"/><div className="trust-core">✳</div><span className="trust-card trust-card-one">INVOICE ADDRESS<strong>One ID, one address</strong></span><span className="trust-card trust-card-two">TREASURY RELEASE<strong>ML-DSA-65 verified</strong></span></div>
+          <div className="trust-visual" aria-hidden="true"><div className="trust-orbit trust-orbit-one"/><div className="trust-orbit trust-orbit-two"/><div className="trust-core"><BrandMark size={51} /></div><span className="trust-card trust-card-one">INVOICE ADDRESS<strong>One ID, one address</strong></span><span className="trust-card trust-card-two">TREASURY RELEASE<strong>ML-DSA-65 verified</strong></span></div>
           <div className="trust-details"><div><strong>Made for clear records</strong><p>Each invoice is identified by an ID encoded in its muxed address.</p></div><div><strong>Signature-checked releases</strong><p>Treasury release calls verify an ML-DSA-65 signature on-chain.</p></div><div><strong>Built for visibility</strong><p>Follow invoice activity and explore the checks behind each transaction.</p></div></div>
         </section>
 

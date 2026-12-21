@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import deployments from "@/lib/deployments.json";
-import { BrandMark } from "./Brand";
+import { Brand } from "./Brand";
 
 const PRODUCT_LINKS = [
   { href: "/invoices", label: "Invoices" },
@@ -36,10 +36,7 @@ export function SiteFooter() {
 
       <div className="foot-inner">
         <div className="foot-brand">
-          <span className="brand">
-            <BrandMark />
-            <span className="brand-word">Octuol</span>
-          </span>
+          <Link href="/" aria-label="Octuol home"><Brand /></Link>
           <p>
             Business invoices with their own on-chain address, settled into a treasury that checks
             ML-DSA-65 signatures.
@@ -95,6 +92,7 @@ export function SiteFooter() {
               Source on GitHub
             </a>
             <Link href="/inflow">Audit trail</Link>
+            <a href="/brand/octuol-mark.svg" download>Download Octuol mark</a>
             <span>ML-DSA-65 · FIPS 204</span>
           </div>
         </div>
