@@ -37,6 +37,7 @@ export default function InvoicesPage() {
               treasury.
             </p>
           </div>
+          <Link href="/invoices/designer" className="btn btn-outline">Design an invoice <ArrowRight aria-hidden="true" /></Link>
           <Link href="/treasury" className="btn btn-outline">
             Treasury
             <ArrowRight aria-hidden="true" />
